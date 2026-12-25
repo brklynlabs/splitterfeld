@@ -1,0 +1,19 @@
+{
+  "name": "Splitterfeld",
+  "short_name": "Splitterfeld",
+  "start_url": "./",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "background_color": "#06282d",
+  "theme_color": "#06282d",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
