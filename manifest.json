@@ -1,7 +1,10 @@
 {
+  "id": "./",
   "name": "Splitterfeld",
   "short_name": "Splitterfeld",
+  "lang": "de",
   "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
   "display_override": [
     "fullscreen",
