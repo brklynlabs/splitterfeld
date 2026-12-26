@@ -351,7 +351,7 @@ const ACROSS = 540, KNOT = 46;
 // Waffen der Schlucht. delay: Sekunden zwischen zwei Salven. Stufe 1 bis 4 verstärkt jede auf ihre Art.
 const WEAPONS = {
   pulse: { name: 'Puls', color: '#d8f25a', delay: .22 },
-  scatter: { name: 'Streuer', color: '#ffb066', delay: .42 },      // enger Kugelfächer, nur aus der Nähe
+  scatter: { name: 'Streuer', color: '#ffb066', delay: .42 },      // enger Kugelfächer, aus der Nähe am stärksten
   laser: { name: 'Laser', color: '#7fe3d6', delay: .06 },          // Dauerstrahl, brennt stärker, je länger er auf dem Ziel bleibt
   rocket: { name: 'Raketen', color: '#c9a2ff', delay: .75 },       // lenken nur auf Ziele, die beim Abschuss vor dem Schiff liegen
   arc: { name: 'Blitz', color: '#8fc7ff', delay: .5 },            // braucht ein Ziel in der Schusslinie, springt dann weiter
@@ -590,7 +590,7 @@ function fireWeapon() {
     add(-6 * span, 0, 34, { damage }); add(6 * span, 0, 34, { damage }); if (p >= 3) add(0, 0, 44, { damage });
     sound('square', 820, 260, .07, .03);
   }
-  if (k === 'scatter') { const n = 6 + p; for (let i = 0; i < n; i++) add(0, (i / (n - 1) - .5) * .3 + rnd(-.02, .02), 34, { speed: rnd(860, 1040), life: rnd(.36, .44), damage: 1.3, r: 2 }); sound('sawtooth', 300, 70, .14, .07); }
+  if (k === 'scatter') { const n = 6 + p; for (let i = 0; i < n; i++) add(0, (i / (n - 1) - .5) * .3 + rnd(-.02, .02), 34, { speed: rnd(860, 1040), life: rnd(.58, .68), damage: 1.6, r: 2 }); sound('sawtooth', 300, 70, .14, .07); }
   if (k === 'rocket') { const lock = ahead(12), n = [2, 2, 3, 4][p - 1]; for (let i = 0; i < n; i++) { const o = i - (n - 1) / 2; add(o * 12, 0, 6, { speed: 300, life: 2.2, damage: p > 1 ? 5.5 : 4.5, r: 3, lock }); } sound('sawtooth', 130, 420, .25, .06); }
   if (k === 'bounce') { for (const a of [[0], [-.07, .07], [-.07, .07], [-.12, 0, .12]][p - 1]) add(a * 90, a, 30, { speed: 760, bounces: p > 3 ? 2 : 1, damage: p > 2 ? 4.4 : 3.6, r: 4 }); sound('triangle', 700, 420, .1, .07); }
   if (k === 'arc') fireArc(p);
@@ -631,7 +631,7 @@ function stepBolts(dt, w) {
     s.u += (s.vu + d.speed) * dt; s.v += s.vv * dt;
     if ((s.life -= dt) <= 0 || s.u > d.cam + w.L + 20 || s.u < d.cam - 20) { s.dead = true; continue; }
     for (const o of targets()) if (Math.hypot(o.u - s.u, o.v - s.v) < o.r + s.r) {
-      s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 32); else { puff(s.u, s.v, WEAPONS[s.kind].color, 2, 110); strike(o, s.damage); }
+      s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 32); else { puff(s.u, s.v, WEAPONS[s.kind].color, 2, 110); strike(o, s.kind === 'scatter' ? s.damage * Math.min(1, .25 + s.life * 1.3) : s.damage); } // Streuer verliert mit der Distanz an Wirkung
       break;
     }
     if (s.dead || !solid(s.u, s.v)) continue;
