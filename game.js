@@ -10,6 +10,7 @@ const T = {
   giantScale: 1.5, slowFactor: 0.4, multiAngle: 0.2,
   roundsPerLevel: 3, segmentHits: 5, coreHits: 20, bossGrowth: 0.25, // Trefferpunkte +25 % je Level
   bossSpeed: 75, bossFire: 1.35, segmentPoints: 150, bossPoints: 2000,
+  guardTime: 7, guardCharge: 20, guardRadius: 32, // Schild: Wirkdauer und Ladezeit in Sekunden
   lives: 3, extraLife: 10000, shieldTime: 2.5,
   droneFromWave: 3, droneSpeed: 105, dronePoints: 250,
   gunnerFromWave: 2, gunnerSpeed: 85, gunnerHits: 3, gunnerPoints: 500, gunnerRange: 260,
@@ -41,6 +42,7 @@ let W = 800, H = 800, S = 1, stars = [];
 let mode = 'menu', score = 0, wave = 0, lives = T.lives, gems = 0, nextLife = T.extraLife;
 let ship, rocks = [], shots = [], crystals = [], drones = [], gunners = [], enemyShots = [], pickups = [], fx = {}, bits = [], rings = [], notes = [];
 let shake = 0, pauseWave = 0, droneTimer = 0, gunnerTimer = 0, respawn = 0, chain = 0, chainOn = false;
+let guard = 0, guardLoad = 1; // Schild: Restzeit und Ladestand (0 bis 1)
 let iso = false, tilt = 0, q = 0, M = [1, 0, 0, 1], boss = null, bossOver = 0, practice = false, reached = 1, clock = 0;
 const levelOf = w => Math.max(1, Math.ceil(w / T.roundsPerLevel));
 
@@ -150,7 +152,7 @@ function newGame(from) {
   score = int(from?.score, 0, 1e9); wave = int(from?.wave, 1, 2997) - 1; lives = int(from?.lives ?? T.lives, 1, 99);
   gems = int(from?.gems, 0, T.gemsForPulse); nextLife = (Math.floor(score / T.extraLife) + 1) * T.extraLife;
   rocks = []; shots = []; crystals = []; drones = []; gunners = []; enemyShots = []; pickups = []; fx = {}; bits = []; rings = []; notes = [];
-  respawn = 0; pauseWave = 0; chain = 0; chainOn = false; ship = newShip();
+  respawn = 0; pauseWave = 0; chain = 0; chainOn = false; guard = 0; guardLoad = 1; ship = newShip();
   if (from?.boss) { wave++; startBoss(); } else startWave();
 }
 
@@ -239,7 +241,7 @@ function endScene() {
   const b = boss; b.scene.t = SCENE.end; b.scene.silent = true; setTilt(1); poseScene();
   for (const p of b.parts) { p.lift = 0; p.grow = 1; p.squash = 0; p.hide = false; }
   const core = b.parts[0]; b.x = core.x; b.y = core.y; b.vx = Math.cos(core.a) * 40; b.vy = Math.sin(core.a) * 40;
-  b.scene = null; b.reach = null; b.fire = 1.6; ship.shield = Math.max(2, fx.shield || 0); ship.burn = false;
+  b.scene = null; b.reach = null; b.fire = 1.6; ship.shield = Math.max(2, fx.shield || 0, guard); ship.burn = false;
   Object.assign(ship, fromScreenFull(W > H ? .22 : .4, W > H ? .72 : .78)); bound(ship);
 }
 const canSkip = () => mode === 'play' && boss?.scene && (boss.scene.t > SCENE.skipFrom || calm);
@@ -366,6 +368,29 @@ function takeExtra(p) {
   notes.push({ x: p.x, y: p.y - 26, text: EXTRAS[p.kind].name, t: 1.3 });
   burst(p.x, p.y, EXTRAS[p.kind].color, 14, 160); sound('triangle', 440, 1320, .28, .16);
 }
+function raiseGuard() {
+  if (mode !== 'play' || boss?.scene || respawn || guard > 0 || guardLoad < 1) return;
+  guard = T.guardTime; guardLoad = 0; ship.shield = Math.max(ship.shield, guard);
+  burst(ship.x, ship.y, '#8fc7ff', 16, 200); sound('sine', 260, 780, .35, .16);
+}
+// Lädt erst, wenn der Schild erloschen ist. Während Pause und Auftritt steht die Uhr.
+function stepGuard(dt) {
+  if (guard > 0) {
+    guard = Math.max(0, guard - dt);
+    if (!guard) sound('sine', 520, 180, .3, .12);
+  } else if (guardLoad < 1) {
+    guardLoad = Math.min(1, guardLoad + dt / T.guardCharge);
+    if (guardLoad === 1) sound('sine', 440, 660, .2, .1);
+  }
+}
+function drawGuard() {
+  if (guard <= 0 || guard < 1.5 && guard * 6 % 1 < .4) return; // blinkt kurz vor dem Ende
+  const R = T.guardRadius + (calm ? 0 : Math.sin(clock * 6));
+  g.globalAlpha = .2; disc(0, 0, R, '#8fc7ff');
+  g.globalAlpha = .95; g.strokeStyle = '#8fc7ff'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke();
+  g.globalAlpha = .7; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, R - 6, Math.PI * 1.08, Math.PI * 1.42); g.stroke();
+  g.globalAlpha = 1;
+}
 function firePulse() {
   if (mode !== 'play' || boss?.scene || respawn || gems < T.gemsForPulse) return;
   gems = 0; shake = 9;
@@ -468,6 +493,7 @@ function readInput(dt) {
 function step(dt) {
   if (boss?.scene) return stepScene(dt);
   for (const k in fx) fx[k] = Math.max(0, fx[k] - dt);
+  stepGuard(dt);
   const wd = fx.slow > 0 ? dt * T.slowFactor : dt; // Zeitlupe bremst alles ausser dem Schiff
   if (respawn) {
     respawn -= dt;
@@ -557,7 +583,10 @@ function step(dt) {
   for (const s of enemyShots) {
     move(s, wd); s.t -= wd;
     if (s.t > 0 && rocks.some(k => !k.dead && delta(s, k).d < k.r)) { s.t = 0; burst(s.x, s.y, '#ff5c7a', 4, 90); }
-    if (s.t > 0 && !respawn && delta(s, ship).d < ship.r * .8 + 5) { s.t = 0; crash(); }
+    if (s.t > 0 && !respawn && delta(s, ship).d < (guard ? T.guardRadius : ship.r * .8) + 5) {
+      s.t = 0;
+      if (guard) { burst(s.x, s.y, '#8fc7ff', 6, 130); sound('square', 900, 500, .06, .05); } else crash();
+    }
   }
   if (!respawn) {
     for (const e of gunners) if (!e.dead && !respawn && ship.shield <= 0 && delta(ship, e).d < e.r + ship.r * .7) { hitGunner(e, 9); crash(); }
@@ -617,7 +646,7 @@ function badge(kind, R) {
   g.stroke(); g.restore();
 }
 function drawShip() {
-  if (ship.shield > 0) { g.strokeStyle = '#7fe3d6'; g.lineWidth = 2.5; g.globalAlpha = .35 + .35 * Math.sin(ship.shield * 12); g.beginPath(); g.arc(0, 0, 26, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+  if (ship.shield > 0 && !guard) { g.strokeStyle = '#7fe3d6'; g.lineWidth = 2.5; g.globalAlpha = .35 + .35 * Math.sin(ship.shield * 12); g.beginPath(); g.arc(0, 0, 26, 0, TAU); g.stroke(); g.globalAlpha = 1; }
   g.rotate(ship.a);
   if (ship.burn) { shape([[-10, -6], [-rnd(22, 34), 0], [-10, 6]], '#ff5c7a'); shape([[-10, -3], [-rnd(15, 21), 0], [-10, 3]], '#d8f25a'); }
   shape([[2, -6], [-14, -17], [-10, -3]], '#d9744a'); shape([[2, 6], [-14, 17], [-10, 3]], '#96443a');
@@ -729,7 +758,7 @@ function drawArena(sky) {
   }]);
   if (flying) list.push([P(ship.x, ship.y)[1], () => {
     for (let z = 10; z < 18; z += 2) onPlane(ship, z, () => { g.rotate(ship.a); shape([[21, 0], [2, -8], [-14, -17], [-12, 0], [-14, 17], [2, 8]], z < 14 ? '#5f2a28' : '#96443a'); });
-    onPlane(ship, 19, drawShip);
+    onPlane(ship, 19, drawShip); around(ship, 36, drawGuard);
   }]);
   list.sort((a, b) => a[0] - b[0]).forEach(e => e[1]());
   for (const b of bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(...P(b.x, b.y, 18), b.r, b.color); } g.globalAlpha = 1;
@@ -767,7 +796,7 @@ function drawFlat() {
   });
   for (const s of enemyShots) drawEnemyShot(s);
   for (const s of shots) { g.strokeStyle = s.pierce ? '#d8f25a' : '#fff1da'; g.lineWidth = s.pierce ? 6 : 4; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - s.vx * .018, s.y - s.vy * .018); g.stroke(); }
-  if (ship && !respawn && mode !== 'menu' && mode !== 'over') around(ship, 28, drawShip);
+  if (ship && !respawn && mode !== 'menu' && mode !== 'over') { around(ship, 28, drawShip); around(ship, 36, drawGuard); }
   for (const b of bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(b.x, b.y, b.r, b.color); } g.globalAlpha = 1;
 }
 // Kamerafahrt: Zoom auf den Gegner, ohne den Rand des Bodens freizulegen
@@ -859,12 +888,14 @@ function draw() {
 }
 let shown = '';
 function hud() {
-  const full = gems >= T.gemsForPulse, now = [score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene].join();
+  const wait = guard > 0 ? guard : (1 - guardLoad) * T.guardCharge, load = Math.round((guard > 0 ? guard / T.guardTime : guardLoad) * 100);
+  const full = gems >= T.gemsForPulse, now = [load, Math.ceil(wait), guard > 0, score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene].join();
   if (now === shown) return;
   shown = now;
   $('score').textContent = score.toLocaleString('de-CH');
-  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
+  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
+  $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = wait ? 'wait' : '';
   $('pause').hidden = mode !== 'play';
   $('pads').style.visibility = mode === 'play' && !boss?.scene ? '' : 'hidden';
 }
@@ -913,6 +944,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && canSkip()) return endScene();
   keys[e.code] = true;
   if (e.code === 'KeyX' && !e.repeat) firePulse();
+  if (e.code === 'KeyC' && !e.repeat) raiseGuard();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 addEventListener('blur', pause);
@@ -930,6 +962,7 @@ addEventListener('pointermove', e => { if (e.pointerId === stick.id) { stick.dx 
 let fireId = null;
 $('fire').addEventListener('pointerdown', e => { e.preventDefault(); fireId = e.pointerId; touchFire = true; });
 $('pulse').addEventListener('pointerdown', e => { e.preventDefault(); firePulse(); });
+$('guard').addEventListener('pointerdown', e => { e.preventDefault(); raiseGuard(); });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(t, e => {
   if (e.pointerId === stick.id) { stick.id = null; stick.dx = stick.dy = 0; }
   if (e.pointerId === fireId) { fireId = null; touchFire = false; }
