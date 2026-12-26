@@ -166,12 +166,12 @@ function startWave() {
   notes.push({ x: W / 2, y: H * .3, text: `Level ${levelOf(wave)} · Runde ${(wave - 1) % T.roundsPerLevel + 1}`, t: 1.6, big: true });
 }
 function newGame(from) {
-  iso = false; setTilt(0); boss = null; bossOver = 0; dive = null; port = null; practice = from?.practice === 'canyon' ? 'canyon' : !!from?.practice;
+  iso = false; setTilt(0); boss = null; bossOver = 0; dive = null; port = null; practice = ['canyon', 'keeper'].includes(from?.practice) ? from.practice : !!from?.practice;
   score = int(from?.score, 0, 1e9); wave = int(from?.wave, 1, 2997) - 1; lives = int(from?.lives ?? T.lives, 1, 99);
   gems = int(from?.gems, 0, T.gemsForPulse); nextLife = (Math.floor(score / T.extraLife) + 1) * T.extraLife;
   rocks = []; shots = []; crystals = []; drones = []; gunners = []; enemyShots = []; pickups = []; fx = {}; bits = []; rings = []; notes = [];
   respawn = 0; pauseWave = 0; chain = 0; chainOn = false; ship = newShip();
-  if (practice === 'canyon') { wave++; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
+  if (inCanyon()) { wave++; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
 }
 
 // ---------- Endgegner ----------
@@ -364,6 +364,7 @@ const ROCKS = [ // Farben je Level: Grund, Sims tief/hoch, Wand im Schatten/Lich
   ['#07171d', '#10303a', '#1a4552', '#23586a', '#2f7f8c', '#4ea6aa', '#7cccc7', '#398a92', '#ffb066'],
   ['#161205', '#2b240d', '#433818', '#5a4a1f', '#8a7230', '#c2a04a', '#dcc06e', '#a08238', '#7fe3d6']
 ];
+const inCanyon = () => practice === 'canyon' || practice === 'keeper'; // Übungsflug, auf Wunsch direkt zum Wächter
 let port = null, dive = null; // Landeplatz im All und laufender Schluchtflug
 const rockTones = () => ROCKS[(levelOf(Math.max(1, wave)) - 1) % ROCKS.length];
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -409,11 +410,15 @@ function startDive() {
   };
   dive.u = view().L * .3;
   sound('sine', 700, 160, 1.1, .16);
+  if (practice === 'keeper') { // direkt vor den Kessel, ausgerüstet wie nach einem ordentlichen Anflug
+    const all = Object.keys(WEAPONS); Object.assign(dive, { cam: C.length - 300, events: [], weapon: all[Math.floor(Math.random() * all.length)], power: 3 });
+    dive.u = dive.cam + view().L * .3; gems = T.gemsForPulse;
+  }
   if (practice) enterCanyon();
 }
 function enterCanyon() {
   dive.phase = 'in'; dive.t = 0;
-  notes.push({ x: W / 2, y: H * .34, text: 'Schlucht', t: 1.9, big: true }, { x: W / 2, y: H * .34 + 34, text: $('pads').hidden ? 'Pfeile fliegen, Leertaste feuert' : 'Ziehen zum Fliegen, Feuer läuft von selbst', t: 2.6, fixed: true });
+  notes.push({ x: W / 2, y: H * .34, text: practice === 'keeper' ? 'Wächter' : 'Schlucht', t: practice === 'keeper' ? 1.2 : 1.9, big: true }, { x: W / 2, y: H * .34 + 34, text: $('pads').hidden ? 'Pfeile fliegen, Leertaste feuert' : 'Ziehen zum Fliegen, Feuer läuft von selbst', t: practice === 'keeper' ? 1.2 : 2.6, fixed: true });
 }
 const flying = () => dive && (dive.phase === 'in' || dive.phase === 'run' || dive.phase === 'boss');
 
@@ -1611,7 +1616,7 @@ function release() { for (const k in keys) keys[k] = false; stick.id = null; sti
 function pause() { if (mode !== 'play') return; mode = 'pause'; release(); menu('Pause', dive ? 'Die Schlucht läuft nicht weg.' : 'Die Felsen warten. Sie haben Zeit.', 'Weiter'); }
 function gameOver(won) {
   mode = 'over'; release();
-  if (practice === 'canyon') return menu(won ? 'Geräumt' : 'Zerschellt', (won ? 'Übung bestanden. ' : 'Übung, zählt nicht für den Rekord. ') + 'Im Spiel wartet in jedem Level ein Landeplatz.', 'Spiel starten');
+  if (inCanyon()) return menu(won ? 'Geräumt' : 'Zerschellt', (won ? 'Übung bestanden. ' : 'Übung, zählt nicht für den Rekord. ') + (practice === 'keeper' ? 'Im Spiel wartet der Wächter am Ende der Schlucht.' : 'Im Spiel wartet in jedem Level ein Landeplatz.'), 'Spiel starten');
   if (practice) return menu(won ? 'Besiegt' : 'Zerlegt', won ? 'Übung bestanden. Im Ernstfall kommen vorher drei Runden.' : 'Übung, zählt nicht für den Rekord.', 'Spiel starten');
   const record = score > best;
   if (record) { best = score; try { localStorage.setItem('splitter-best', best); } catch {} }
@@ -1625,7 +1630,7 @@ function go(from) {
 $('go').onclick = () => go();
 $('cont').onclick = () => go({ wave: (reached - 1) * T.roundsPerLevel + 1 });
 for (const b of document.querySelectorAll('[data-boss]')) b.onclick = () => go({ wave: b.dataset.boss * T.roundsPerLevel, boss: true, practice: true });
-$('canyon').onclick = () => go({ practice: 'canyon' });
+for (const k of ['canyon', 'keeper']) $(k).onclick = () => go({ practice: k });
 $('pause').onclick = pause;
 // Vollbild nur anbieten, wo der Browser es für Seiten erlaubt
 const root = document.documentElement, enterFull = root.requestFullscreen || root.webkitRequestFullscreen;

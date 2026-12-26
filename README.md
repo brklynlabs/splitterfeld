@@ -13,6 +13,8 @@ Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln,
 | In der Schlucht | ziehen, Feuer läuft von selbst | Pfeile oder WASD in alle Richtungen, Leertaste |
 | Pause | Knopf «Pause» | P oder Esc |
 
+Endgegner, Schlucht und Wächter lassen sich im Menü einzeln üben. Übungen zählen nicht für den Rekord.
+
 ## Lokal starten
 
 Kein Build, keine Abhängigkeiten. Im Projektordner einen Webserver starten, zum Beispiel:
