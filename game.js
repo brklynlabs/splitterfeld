@@ -19,8 +19,8 @@ const T = {
     landTime: 0.9, landing: 1.5, speed: 180, speedUp: 6, length: 8200, growth: 0.12,
     hull: 3, grace: 1.3, hitRadius: 9, scrape: 0.45, // Treffer bis zum Verlust, Schonzeit, Trefferradius, erlaubtes Streifen
     shipSpeed: 360, dragSpeed: 1100, dragGain: 1.25, boltSpeed: 950, foeShot: 242, waveHits: 6,
-    chainStep: 12, maxMult: 3, bossHits: 380, armHits: 75, bossPoints: 1500, cleanPoints: 1000,
-    foes: { swarm: { r: 15, hp: 1, points: 10 }, turret: { r: 22, hp: 5, points: 40 }, hunter: { r: 26, hp: 14, points: 60 }, drill: { r: 20, hp: 7, points: 50 }, mine: { r: 17, hp: 3, points: 30 } }
+    chainStep: 12, maxMult: 3, bossHits: 330, armHits: 60, bossPoints: 1500, cleanPoints: 1000,
+    foes: { swarm: { r: 14, hp: 2, points: 10 }, turret: { r: 22, hp: 5, points: 40 }, hunter: { r: 26, hp: 14, points: 60 }, drill: { r: 20, hp: 5, points: 50 }, mine: { r: 17, hp: 3, points: 30 } }
   }
 };
 
@@ -350,12 +350,12 @@ function stepBoss(dt) {
 const ACROSS = 540, KNOT = 46;
 // Waffen der Schlucht. delay: Sekunden zwischen zwei Salven. Stufe 1 bis 4 verstärkt jede auf ihre Art.
 const WEAPONS = {
-  pulse: { name: 'Puls', color: '#d8f25a', delay: .13 },
-  scatter: { name: 'Streuer', color: '#ffb066', delay: .34 },      // Kugelfächer, aus der Nähe am stärksten
-  laser: { name: 'Laser', color: '#7fe3d6', delay: .06 },          // Dauerstrahl durch alle Gegner, endet am Fels
-  rocket: { name: 'Raketen', color: '#c9a2ff', delay: .62 },       // suchen ihr Ziel, Explosion trifft die Umgebung
-  arc: { name: 'Blitz', color: '#8fc7ff', delay: .34 },            // springt von Gegner zu Gegner
-  bounce: { name: 'Abpraller', color: '#fff1da', delay: .26 }      // Sägeblätter prallen von den Wänden ab
+  pulse: { name: 'Puls', color: '#d8f25a', delay: .22 },
+  scatter: { name: 'Streuer', color: '#ffb066', delay: .42 },      // enger Kugelfächer, nur aus der Nähe
+  laser: { name: 'Laser', color: '#7fe3d6', delay: .06 },          // Dauerstrahl, brennt stärker, je länger er auf dem Ziel bleibt
+  rocket: { name: 'Raketen', color: '#c9a2ff', delay: .75 },       // lenken nur auf Ziele, die beim Abschuss vor dem Schiff liegen
+  arc: { name: 'Blitz', color: '#8fc7ff', delay: .5 },            // braucht ein Ziel in der Schusslinie, springt dann weiter
+  bounce: { name: 'Abpraller', color: '#fff1da', delay: .38 }       // schwere Sägeblätter, prallen von den Wänden ab
 };
 const ROCKS = [ // Farben je Level: Grund, Sims tief/hoch, Wand im Schatten/Licht, Fels, Fels oben, Krater, Ader
   ['#1c0a12', '#331420', '#4c1f28', '#5f2a28', '#a04a3a', '#d9744a', '#ee9a68', '#b85a40', '#d8f25a'],
@@ -394,7 +394,7 @@ function startDive() {
   release(); enemyShots = []; shots = []; notes = [];
   for (const k of [.36, .72]) isles.push({ u: C.length * k + rnd(-200, 200), len: 640, w: 46 });
   let n = 0;
-  for (let at = 60; at < C.length - 500; at += rnd(210, 285) * Math.max(.65, 1.03 - lvl * .03)) {
+  for (let at = 60; at < C.length - 500; at += rnd(250, 335) * Math.max(.65, 1.03 - lvl * .03)) {
     const p = at / C.length, pool = ['swarm', 'swarm']; if (p > .08) pool.push('hunter', 'mines'); if (p > .22) pool.push('drill', 'hunter', 'pincer'); if (p > .5) pool.push('pincer', 'drill');
     events.push({ at, kind: n++ ? pool[Math.floor(Math.random() * pool.length)] : 'swarm' });
   }
@@ -469,9 +469,9 @@ function hitFoe(e, damage, quiet) {
   puff(e.u, e.v, '#ff5c7a', e.kind === 'swarm' ? 10 : 20, 240); puff(e.u, e.v, '#fff1da', 6, 160); blast(e.u, e.v, F.r * 2.2);
   sound('square', e.kind === 'swarm' ? 520 : 320, 50, .28, .09); shake = Math.max(shake, e.kind === 'swarm' ? 2 : 6);
   if (mult() > before) { const [x, y] = onScreen(dive.u + 70, dive.v); notes.push({ x: clamp(x, 80, W - 80), y, text: `Serie ×${mult()}`, t: 1.2 }); sound('sine', 500, 1000, .2, .1); }
-  if (e.kind === 'swarm') { // ganzer Schwarm erledigt: Waffenmodul
-    const s = dive.swarms[e.id]; if (++s.killed === s.size) dropModule(e.u, e.v); else if (Math.random() < .25) dive.drops.push({ u: e.u, v: e.v, kind: 'gem', a: 0 });
-  } else if (e.kind === 'hunter' && Math.random() < .35) dropModule(e.u, e.v);
+  if (e.kind === 'swarm') { // Schwarm bis auf einen erledigt: Waffenmodul
+    const s = dive.swarms[e.id]; if (++s.killed === s.size - 1) dropModule(e.u, e.v); else if (Math.random() < .25) dive.drops.push({ u: e.u, v: e.v, kind: 'gem', a: 0 });
+  } else if (e.kind === 'hunter' && Math.random() < .5) dropModule(e.u, e.v);
   else if (e.kind !== 'mine') {
     const repair = e.kind !== 'turret' && dive.hull < T.canyon.hull && Math.random() < .22;
     dive.drops.push({ u: e.u, v: e.v, kind: repair ? 'hull' : 'gem', a: 0 });
@@ -485,10 +485,10 @@ function dropModule(u, v) {
   dive.drops.push({ u, v, kind: 'weapon', weapon, a: 0 });
 }
 function spawn(o) {
-  const F = T.canyon.foes, w = view(), top = dive.cam + w.L, make = (kind, x) => dive.foes.push({ kind, r: F[kind].r, hp: Math.round(F[kind].hp * dive.grow), t: 0, a: Math.PI, flash: -1, aim: 0, v: ACROSS / 2, ...x });
-  if (o.kind === 'swarm' || o.kind === 'pincer') for (let side = 0, base = rnd(0, TAU), wide = o.kind === 'pincer' ? .85 : rnd(.45, .95); side < (o.kind === 'pincer' ? 2 : 1); side++) { // Zange: zwei gegenläufige Schwärme
+  const F = T.canyon.foes, w = view(), top = dive.cam + w.L, make = (kind, x) => dive.foes.push({ kind, r: F[kind].r, hp: kind === 'swarm' ? F[kind].hp : Math.round(F[kind].hp * dive.grow), t: 0, a: Math.PI, flash: -1, aim: 0, v: ACROSS / 2, ...x });
+  if (o.kind === 'swarm' || o.kind === 'pincer') for (let side = 0, base = rnd(0, TAU), wide = o.kind === 'pincer' ? .9 : rnd(.65, .98); side < (o.kind === 'pincer' ? 2 : 1); side++) { // Zange: zwei gegenläufige Schwärme
     const id = Math.random(), size = o.kind === 'pincer' ? 5 : 6, ph = base + side * Math.PI, fire = Math.floor(rnd(1, 4)); dive.swarms[id] = { size, killed: 0 };
-    for (let i = 0; i < size; i++) make('swarm', { id, i, u: top + 40, t: -i * .24, ph, wide, fire: i === fire || dive.lvl > 1 && i === fire + 1 });
+    for (let i = 0; i < size; i++) make('swarm', { id, i, u: top + 40, t: -i * .24, ph, wide, fire: i === fire || dive.lvl > 2 && i === fire + 1 });
   }
   if (o.kind === 'mines') { const gap = Math.floor(rnd(0, 4)); for (let i = 0; i < 4; i++) if (i !== gap) { const u = top + 50 + rnd(0, 60), e = {}; make('mine', { u, v: lane(e, u, -.85 + i * .57, 24), fuse: 0 }); } } // Sperre mit einer Lücke
   if (o.kind === 'turret') make('turret', { u: o.u, side: o.side, v: o.side ? wall(o.u, o.side) - o.side * 6 : mid(o.u), cool: rnd(.6, 1.6) });
@@ -500,8 +500,8 @@ function stepFoe(e, dt, w) {
   const aimAt = () => Math.atan2(dive.v - e.v, dive.u - e.u), glide = (v, q) => e.v += clamp(v - e.v, -q * dt, q * dt);
   if (e.kind === 'swarm') {
     if (e.t < 0) { e.u = dive.cam + w.L + 40; return; }
-    e.u = dive.cam + w.L + 40 - e.t * 235; const old = e.v, v = lane(e, e.u, Math.sin(e.t * 1.7 + e.ph) * e.wide, 24);
-    if (!e.seen) { e.seen = true; e.v = v; } else glide(v, 420);
+    e.u = dive.cam + w.L + 40 - e.t * 235; const old = e.v, v = lane(e, e.u, clamp(Math.sin(e.t * 1.35 + e.ph) * 3.2, -1, 1) * e.wide, 24);
+    if (!e.seen) { e.seen = true; e.v = v; } else glide(v, 480);
     e.a = Math.PI - clamp((e.v - old) / Math.max(dt, .001) / 420, -.7, .7);
     if (e.fire && e.t > 1.3) { e.fire = false; foeShot(e.u, e.v, aimAt()); }
   }
@@ -509,13 +509,14 @@ function stepFoe(e, dt, w) {
     const s = e.u - dive.cam; let turn = aimAt() - e.a; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     if (!(e.aim > 0)) e.a += clamp(turn, -2.6 * dt, 2.6 * dt);
     if (s < w.L - 20 && e.u > dive.u + 40) {
-      if (e.aim > 0) { if ((e.aim -= dt) <= 0) { foeShot(e.u + Math.cos(e.a) * 28, e.v + Math.sin(e.a) * 28, e.a); e.cool = e.twin ? rnd(1.1, 1.7) / (1 + Math.min(dive.lvl, 10) * .05) : .2; e.twin = !e.twin; sound('sawtooth', 380, 130, .12, .05); } }
+      if (e.aim > 0) { if ((e.aim -= dt) <= 0) { foeShot(e.u + Math.cos(e.a) * 28, e.v + Math.sin(e.a) * 28, e.a); e.cool = e.twin ? rnd(1.4, 2) / (1 + Math.min(dive.lvl, 10) * .05) : .2; e.twin = !e.twin; sound('sawtooth', 380, 130, .12, .05); } }
       else if ((e.cool -= dt) <= 0) e.aim = .45;
     } else e.aim = 0;
   }
   if (e.kind === 'hunter') {
     const goal = e.t > 9 ? w.L + 90 : w.L * e.goal; e.s += clamp(goal - e.s, -300 * dt, 220 * dt); e.u = dive.cam + e.s;
-    glide(lane(e, e.u, Math.sin(e.t * 1.1 + e.ph) * .8, 40), e.t < .1 ? 9999 : 230);
+    if (Math.abs(e.v - dive.v) < 46 && e.t > .8) e.ph += dt * 1.7; // schert aus der Schusslinie aus
+    glide(lane(e, e.u, Math.sin(e.t * 1.3 + e.ph) * .85, 40), e.t < .1 ? 9999 : 260);
     if (e.t > 9 && e.s > w.L + 70) e.dead = true;
     if (e.aim > 0) { if ((e.aim -= dt) <= 0) { e.burst = 3; e.next = 0; } }
     else if (e.burst > 0) { if ((e.next -= dt) <= 0) { e.burst--; e.next = .16; for (const q of [-13, 13]) foeShot(e.u - 24, e.v + q, aimAt(), 1.1); sound('sawtooth', 460, 160, .1, .05); if (!e.burst) e.cool = 1.8; } }
@@ -538,7 +539,7 @@ function stepFoe(e, dt, w) {
 function stepKeeper(dt, w) {
   const b = dive.boss, armsLeft = b.arms.filter(a => a.hp > 0), hard = b.hp < b.max * .5;
   b.t += dt; b.flash -= dt; for (const a of b.arms) a.flash -= dt;
-  b.s += clamp(w.L * .8 - b.s, -170 * dt, 170 * dt); b.u = dive.cam + b.s; b.pace += ((hard ? 1.15 : .75) - b.pace) * Math.min(1, dt * 1.5); b.sway += b.pace * dt; b.v = ACROSS / 2 + Math.sin(b.sway) * 78;
+  b.s += clamp(w.L * .75 - b.s, -170 * dt, 170 * dt); b.u = dive.cam + b.s; b.pace += ((hard ? 1.15 : .75) - b.pace) * Math.min(1, dt * 1.5); b.sway += b.pace * dt; b.v = ACROSS / 2 + Math.sin(b.sway) * 78;
   for (const a of b.arms) { a.u = b.u - 12; a.v = b.v + a.side * 104; a.a = Math.atan2(dive.v - a.v, dive.u - a.u); }
   if (b.t < 2.2) return;
   if (b.act) {
@@ -582,64 +583,65 @@ function boom(u, v, damage, r) {
 }
 function fireWeapon() {
   const p = dive.power, C = T.canyon, k = dive.weapon, span = 1 - Math.abs(dive.roll) * .25;
-  const add = (dv, a = 0, du = 26, o = {}) => { const q = o.speed || C.boltSpeed; dive.bolts.push({ kind: k, u: dive.u + du, v: dive.v + dv, vu: Math.cos(a) * q, vv: Math.sin(a) * q, a, life: 3, damage: 1, r: 6, ...o }); };
+  const add = (dv, a = 0, du = 26, o = {}) => { const q = o.speed || C.boltSpeed; dive.bolts.push({ kind: k, u: dive.u + du, v: dive.v + dv, vu: Math.cos(a) * q, vv: Math.sin(a) * q, a, life: 3, damage: 1, r: 2, ...o }); };
   dive.muzzle = .04;
   if (k === 'pulse') {
-    if (p !== 2) { add(-8 * span, 0, 34); add(8 * span, 0, 34); }
-    if (p === 2) { add(0, 0, 40); add(-13 * span); add(13 * span); }
-    if (p >= 3) { add(-31 * span, -.07, 10); add(31 * span, .07, 10); }
-    if (p >= 4) { add(-31 * span, -.24, 8); add(31 * span, .24, 8); }
+    const damage = [1.4, 1.9, 1.9, 2.6][p - 1]; // höhere Stufen treffen härter, nicht breiter
+    add(-6 * span, 0, 34, { damage }); add(6 * span, 0, 34, { damage }); if (p >= 3) add(0, 0, 44, { damage });
     sound('square', 820, 260, .07, .03);
   }
-  if (k === 'scatter') { const n = 5 + p * 2; for (let i = 0; i < n; i++) add(0, (i / (n - 1) - .5) * (.6 + p * .06) + rnd(-.04, .04), 34, { speed: rnd(820, 1080), life: rnd(.56, .72), damage: 1.6, r: 7 }); sound('sawtooth', 300, 70, .14, .07); }
-  if (k === 'rocket') { for (let i = 0; i <= p; i++) { const o = i - p / 2; add(o * 13, o * .5, 6, { speed: 260, life: 2.4, damage: 3.5, r: 9 }); } sound('sawtooth', 130, 420, .25, .06); }
-  if (k === 'bounce') { for (const a of [[-.3, 0, .3], [-.36, -.12, .12, .36], [-.5, -.22, 0, .22, .5], [-.62, -.3, -.1, .1, .3, .62]][p - 1]) add(0, a, 30, { speed: 760, bounces: 2 + p, damage: 2, r: 11 }); sound('triangle', 700, 420, .1, .07); }
+  if (k === 'scatter') { const n = 6 + p; for (let i = 0; i < n; i++) add(0, (i / (n - 1) - .5) * .3 + rnd(-.02, .02), 34, { speed: rnd(860, 1040), life: rnd(.36, .44), damage: 1.3, r: 2 }); sound('sawtooth', 300, 70, .14, .07); }
+  if (k === 'rocket') { const lock = ahead(12), n = [2, 2, 3, 4][p - 1]; for (let i = 0; i < n; i++) { const o = i - (n - 1) / 2; add(o * 12, 0, 6, { speed: 300, life: 2.2, damage: p > 1 ? 5.5 : 4.5, r: 3, lock }); } sound('sawtooth', 130, 420, .25, .06); }
+  if (k === 'bounce') { for (const a of [[0], [-.07, .07], [-.07, .07], [-.12, 0, .12]][p - 1]) add(a * 90, a, 30, { speed: 760, bounces: p > 3 ? 2 : 1, damage: p > 2 ? 4.4 : 3.6, r: 4 }); sound('triangle', 700, 420, .1, .07); }
   if (k === 'arc') fireArc(p);
 }
-// Blitz: nächstes sichtbares Ziel vor dem Schiff, dann von dort weiter
+// Nächster Gegner in der Schusslinie, seitlich höchstens wide neben dem Schiff
+function ahead(wide) { let best = null; for (const o of targets()) if (o.u > dive.u + 10 && o.u < dive.cam + view().L && Math.abs(o.v - dive.v) < o.r + wide && (!best || o.u < best.u)) best = o; return best; }
+// Blitz: Das erste Ziel muss in der Schusslinie liegen, danach springt er weiter
 function fireArc(p) {
   const clear = (a, b) => { for (let i = 1; i < 8; i++) if (solid(a.u + (b.u - a.u) * i / 8, a.v + (b.v - a.v) * i / 8, -8)) return false; return true; };
-  const list = targets().filter(o => o.u < dive.cam + view().L), hit = new Set(), pts = [[dive.u + 34, dive.v]]; let from = { u: dive.u + 34, v: dive.v }, reach = 620;
-  for (let i = 0; i <= p + 1; i++) {
-    let best = null, d0 = reach; for (const o of list) { const d = Math.hypot(o.u - from.u, o.v - from.v) - o.r; if (!hit.has(o) && d < d0 && (i || o.u > dive.u + 10) && clear(from, o)) { d0 = d; best = o; } }
+  const list = targets().filter(o => o.u < dive.cam + view().L), hit = new Set(), pts = [[dive.u + 34, dive.v]]; let from = { u: dive.u + 34, v: dive.v }, reach = 560;
+  for (let i = 0; i <= Math.ceil(p / 2); i++) {
+    let best = null, d0 = reach; for (const o of list) { const d = Math.hypot(o.u - from.u, o.v - from.v) - o.r; if (!hit.has(o) && d < d0 && (i || o.u > dive.u + 10 && Math.abs(o.v - dive.v) < o.r + 1) && clear(from, o)) { d0 = d; best = o; } }
     if (!best) break;
-    hit.add(best); pts.push([best.u, best.v]); from = best; reach = 200;
+    hit.add(best); pts.push([best.u, best.v]); from = best; reach = 130;
   }
-  if (!hit.size) { pts.push([dive.u + 150, dive.v + rnd(-40, 40)]); }
+  if (!hit.size) { pts.push([dive.u + 170, dive.v + rnd(-14, 14)]); }
   dive.arcs.push({ pts, t: .13, seed: Math.random() * 99 }); sound('square', rnd(900, 1300), 180, .1, .045);
-  for (const o of hit) { puff(o.u, o.v, '#8fc7ff', 3, 150); strike(o, 3.2 + p * .9, true); }
+  const first = [...hit][0];
+  for (const o of hit) { puff(o.u, o.v, '#8fc7ff', 3, 150); strike(o, (4.6 + p * 1.6) * (o === first ? 1 : .35), true); }
 }
 function fireLaser() {
-  const p = dive.power, w = view(), wide = 5 + p * 2.5; let end = dive.u + 36; const top = dive.cam + w.L; while (end < top && !solid(end, dive.v)) end += 12;
+  const p = dive.power, w = view(), wide = p; let end = dive.u + 36; const top = dive.cam + w.L; while (end < top && !solid(end, dive.v)) end += 12;
   dive.beam = { u: Math.min(end, top), wide };
   if (dive.cool > 0) return;
   dive.cool = WEAPONS.laser.delay; if (Math.random() < .5) sound('sawtooth', 210 + p * 30, 190 + p * 30, .09, .025);
   if (end < top) puff(end, dive.v, '#7fe3d6', 1, 120);
-  for (const o of targets()) if (o.u > dive.u && o.u - o.r < dive.beam.u && Math.abs(o.v - dive.v) < o.r + wide) { puff(o.u - o.r * .6, dive.v, '#d8fffa', 1, 130); strike(o, (13 + p * 4) * WEAPONS.laser.delay, true); }
+  for (const o of targets()) if (o.u > dive.u && o.u - o.r < dive.beam.u && Math.abs(o.v - dive.v) < o.r + wide) { puff(o.u - o.r * .6, dive.v, '#d8fffa', 1, 130); o.burn = dive.t - (o.burnt ?? -9) < .16 ? Math.min(1, o.burn + .11) : 0; o.burnt = dive.t; strike(o, (6 + (18 + p * 6) * o.burn) * WEAPONS.laser.delay, true); }
 }
 function stepBolts(dt, w) {
   const d = dive;
   for (const s of d.bolts) {
-    if (s.kind === 'rocket') { // sucht das nächste Ziel vor sich
-      let best = null, d0 = 900; for (const o of targets()) { const l = Math.hypot(o.u - s.u, o.v - s.v); if (l < d0 && o.u > s.u - 60 && o.u < d.cam + w.L) { d0 = l; best = o; } }
-      if (best) { let q = Math.atan2(best.v - s.v, best.u - s.u) - s.a; q = Math.atan2(Math.sin(q), Math.cos(q)); s.a += clamp(q, -6 * dt, 6 * dt); }
+    if (s.kind === 'rocket') { // lenkt nur auf das beim Abschuss erfasste Ziel, sonst geradeaus
+      const best = s.lock && !s.lock.dead && s.lock.hp > 0 && s.lock.u > s.u ? s.lock : null;
+      if (best) { let q = Math.atan2(best.v - s.v, best.u - s.u) - s.a; q = Math.atan2(Math.sin(q), Math.cos(q)); s.a += clamp(q, -2.6 * dt, 2.6 * dt); }
       const q = Math.min(760, Math.hypot(s.vu, s.vv) + 900 * dt); s.vu = Math.cos(s.a) * q; s.vv = Math.sin(s.a) * q;
       if (Math.random() < .5) puff(s.u - Math.cos(s.a) * 14, s.v - Math.sin(s.a) * 14, Math.random() < .5 ? '#fff1da' : '#c9a2ff', 1, 30);
     }
     s.u += (s.vu + d.speed) * dt; s.v += s.vv * dt;
     if ((s.life -= dt) <= 0 || s.u > d.cam + w.L + 20 || s.u < d.cam - 20) { s.dead = true; continue; }
     for (const o of targets()) if (Math.hypot(o.u - s.u, o.v - s.v) < o.r + s.r) {
-      s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 58); else { puff(s.u, s.v, WEAPONS[s.kind].color, 2, 110); strike(o, s.damage); }
+      s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 32); else { puff(s.u, s.v, WEAPONS[s.kind].color, 2, 110); strike(o, s.damage); }
       break;
     }
     if (s.dead || !solid(s.u, s.v)) continue;
-    if (s.bounces-- > 0) { // prallt ab, weg von der getroffenen Wand oder Insel
+    if (s.bounces-- > 0) { s.damage *= .45; // prallt ab, weg von der getroffenen Wand oder Insel
       const m = mid(s.u), h = isleHalf(s.u), lo = wall(s.u, -1), hi = wall(s.u, 1);
       if (h > 0 && Math.abs(s.v - m) < h) { const q = s.v < m ? -1 : 1; s.vv = q * Math.max(120, Math.abs(s.vv)); s.v = m + q * (h + 3); }
       else if (s.v < lo) { s.vv = Math.max(120, Math.abs(s.vv)); s.v = lo + 3; } else { s.vv = -Math.max(120, Math.abs(s.vv)); s.v = hi - 3; }
       s.a = Math.atan2(s.vv, s.vu); puff(s.u, s.v, '#ffe45c', 3, 160); sound('triangle', 1500, 1100, .04, .03); continue;
     }
-    s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 58); else puff(s.u, s.v, rockTones()[6], 2, 90);
+    s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 32); else puff(s.u, s.v, rockTones()[6], 2, 90);
   }
   for (const a of d.arcs) a.t -= dt; d.arcs = d.arcs.filter(a => a.t > 0); d.muzzle -= dt;
 }
@@ -893,7 +895,7 @@ function drawBolts() {
   const d = dive, ray = (u0, v0, u1, v1, wide, color, alpha = 1) => { g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = wide; g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke(); };
   if (d.beam && flying()) {
     const f = calm ? 1 : rnd(.85, 1.15), b = d.beam, u = d.u + 36;
-    for (const [k, c, a] of [[3.4, '#7fe3d6', .16], [2, '#7fe3d6', .5], [.9, '#eafffb', 1]]) ray(u, d.v, b.u, d.v, b.wide * k * f, c, a);
+    for (const [k, c, a] of [[3.4, '#7fe3d6', .16], [2, '#7fe3d6', .5], [.9, '#eafffb', 1]]) ray(u, d.v, b.u, d.v, (b.wide + 3) * k * f, c, a);
     g.globalAlpha = .8; disc(b.u, d.v, b.wide * 1.7 * f, '#d8fffa'); disc(u, d.v, b.wide * 1.2 * f, '#d8fffa');
   }
   for (const s of d.bolts) {
@@ -938,7 +940,7 @@ function drawDive() {
   g.globalAlpha = 1;
   if (shown && (d.inv <= 0 || d.inv * 9 % 1 > .35)) at(d, () => {
     g.scale(1 + drop * 1.8, 1 + drop * 1.8); drawFighter(d.roll, d.phase === 'in' ? spring(part01(d.t, .5, 1.1)) : 1, d.push || 0, d.power);
-    if (d.muzzle > 0) { const c = WEAPONS[d.weapon].color; if (d.weapon === 'pulse') for (const y of d.power >= 3 ? [-31, 31, -8, 8] : [-8, 8]) disc(Math.abs(y) > 20 ? 16 : 32, y * (1 - Math.abs(d.roll) * .25), 4.5, '#f4ffb8'); else { disc(38, 0, 9, c); disc(38, 0, 5, '#ffffff'); } }
+    if (d.muzzle > 0) { const c = WEAPONS[d.weapon].color; if (d.weapon === 'pulse') for (const y of [-6, 6]) disc(34, y * (1 - Math.abs(d.roll) * .25), 4.5, '#f4ffb8'); else { disc(38, 0, 9, c); disc(38, 0, 5, '#ffffff'); } }
   });
   if (d.heat > .05 && flying()) { g.strokeStyle = '#ffb066'; g.lineWidth = 4; g.beginPath(); g.arc(d.u, d.v, 46, 0, TAU * Math.min(1, d.heat / T.canyon.scrape)); g.stroke(); }
   for (const s of d.shots) at(s, () => { disc(0, 0, 9.5, '#a62f4d'); disc(0, 0, 7.2, '#ff5c7a'); disc(0, 0, 3.6, '#fff1da'); });
