@@ -10,7 +10,7 @@ const T = {
   giantScale: 1.5, slowFactor: 0.4, multiAngle: 0.2,
   roundsPerLevel: 3, segmentHits: 5, coreHits: 20, bossGrowth: 0.25, // Trefferpunkte +25 % je Level
   bossSpeed: 75, bossFire: 1.35, segmentPoints: 150, bossPoints: 2000,
-  guardTime: 7, guardCharge: 20, guardRadius: 32, // Schild: Wirkdauer und Ladezeit in Sekunden
+  guardTime: 7, guardCharge: 30, guardRadius: 32, // Schild: Wirkdauer und Ladezeit in Sekunden
   lives: 3, extraLife: 10000, shieldTime: 2.5,
   droneFromWave: 3, droneSpeed: 105, dronePoints: 250,
   gunnerFromWave: 2, gunnerSpeed: 85, gunnerHits: 3, gunnerPoints: 500, gunnerRange: 260,
