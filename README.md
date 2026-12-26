@@ -1,6 +1,6 @@
 # Splitterfeld
 
-Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln, mit der Druckwelle Kettenreaktionen auslösen. In jedem Level kann das Schiff auf einem markierten Asteroiden landen und dessen Schlucht räumen. Dort gibt es sechs Waffen: Puls, Streuer, Laser, Raketen, Blitz und Abpraller. Nach je drei Runden wartet ein Endgegner aus einzeln zerstörbaren Segmenten.
+Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln, mit der Druckwelle Kettenreaktionen auslösen. In jedem Level kann das Schiff auf einem markierten Asteroiden landen und dessen Schlucht räumen. Dort gibt es sechs Waffen: Puls, Streuer, Laser, Raketen, Blitz und Abpraller. Am Ende wartet der Wächter: Sein Kern ist erst verwundbar, wenn alle sechs Segmente zerstört sind. Nach je drei Runden wartet ein Endgegner aus einzeln zerstörbaren Segmenten.
 
 ## Steuerung
 
