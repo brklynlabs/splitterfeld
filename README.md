@@ -9,6 +9,7 @@ Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln,
 | Steuern | links ziehen | Pfeile oder WASD |
 | Feuern | Knopf «Feuer» | Leertaste |
 | Druckwelle | Knopf «Zünden» | X |
+| Schutzschild (7 s Wirkung, danach 30 s Ladezeit) | Knopf «Schild» | C |
 | Landen | über dem Landeplatz loslassen | über dem Landeplatz keinen Schub geben |
 | In der Schlucht | ziehen, Feuer läuft von selbst | Pfeile oder WASD in alle Richtungen, Leertaste |
 | Pause | Knopf «Pause» | P oder Esc |

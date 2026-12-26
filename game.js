@@ -10,6 +10,7 @@ const T = {
   giantScale: 1.5, slowFactor: 0.4, multiAngle: 0.2,
   roundsPerLevel: 3, segmentHits: 5, coreHits: 20, bossGrowth: 0.25, // Trefferpunkte +25 % je Level
   bossSpeed: 75, bossFire: 1.35, segmentPoints: 150, bossPoints: 2000,
+  guardTime: 7, guardCharge: 30, guardRadius: 32, // Schild: Wirkdauer und Ladezeit in Sekunden
   lives: 3, extraLife: 10000, shieldTime: 2.5,
   droneFromWave: 3, droneSpeed: 105, dronePoints: 250,
   gunnerFromWave: 2, gunnerSpeed: 85, gunnerHits: 3, gunnerPoints: 500, gunnerRange: 260,
@@ -49,6 +50,7 @@ let W = 800, H = 800, S = 1, stars = [];
 let mode = 'menu', score = 0, wave = 0, lives = T.lives, gems = 0, nextLife = T.extraLife;
 let ship, rocks = [], shots = [], crystals = [], drones = [], gunners = [], enemyShots = [], pickups = [], fx = {}, bits = [], rings = [], notes = [];
 let shake = 0, pauseWave = 0, droneTimer = 0, gunnerTimer = 0, respawn = 0, chain = 0, chainOn = false;
+let guard = 0, guardLoad = 1; // Schild: Restzeit und Ladestand (0 bis 1)
 let iso = false, tilt = 0, q = 0, M = [1, 0, 0, 1], boss = null, bossOver = 0, practice = false, reached = 1, clock = 0;
 const levelOf = w => Math.max(1, Math.ceil(w / T.roundsPerLevel));
 
@@ -170,7 +172,7 @@ function newGame(from) {
   score = int(from?.score, 0, 1e9); wave = int(from?.wave, 1, 2997) - 1; lives = int(from?.lives ?? T.lives, 1, 99);
   gems = int(from?.gems, 0, T.gemsForPulse); nextLife = (Math.floor(score / T.extraLife) + 1) * T.extraLife;
   rocks = []; shots = []; crystals = []; drones = []; gunners = []; enemyShots = []; pickups = []; fx = {}; bits = []; rings = []; notes = [];
-  respawn = 0; pauseWave = 0; chain = 0; chainOn = false; ship = newShip();
+  respawn = 0; pauseWave = 0; chain = 0; chainOn = false; guard = 0; guardLoad = 1; ship = newShip();
   if (inCanyon()) { wave++; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
 }
 
@@ -259,7 +261,7 @@ function endScene() {
   const b = boss; b.scene.t = SCENE.end; b.scene.silent = true; setTilt(1); poseScene();
   for (const p of b.parts) { p.lift = 0; p.grow = 1; p.squash = 0; p.hide = false; }
   const core = b.parts[0]; b.x = core.x; b.y = core.y; b.vx = Math.cos(core.a) * 40; b.vy = Math.sin(core.a) * 40;
-  b.scene = null; b.reach = null; b.fire = 1.6; ship.shield = Math.max(2, fx.shield || 0); ship.burn = false;
+  b.scene = null; b.reach = null; b.fire = 1.6; ship.shield = Math.max(2, fx.shield || 0, guard); ship.burn = false;
   Object.assign(ship, fromScreenFull(W > H ? .22 : .4, W > H ? .72 : .78)); bound(ship);
 }
 const canSkip = () => mode === 'play' && boss?.scene && (boss.scene.t > SCENE.skipFrom || calm);
@@ -457,7 +459,7 @@ const say = (u, v, text) => { const [x, y] = onScreen(u, v); notes.push({ x: cla
 const mult = () => Math.min(T.canyon.maxMult, 1 + Math.floor(dive.chain / T.canyon.chainStep));
 function foeShot(u, v, a, speed = 1) { const q = T.canyon.foeShot * speed * (1 + Math.min(dive.lvl, 10) * .03); dive.shots.push({ u, v, vu: Math.cos(a) * q, vv: Math.sin(a) * q, t: 6, age: 0 }); }
 function hurt() {
-  if (dive.inv > 0 || dive.phase !== 'run' && dive.phase !== 'boss') return;
+  if (dive.inv > 0 || guard > 0 || dive.phase !== 'run' && dive.phase !== 'boss') return;
   dive.hull--; dive.power = Math.max(1, dive.power - 1); dive.chain = 0; dive.clean = false; dive.inv = T.canyon.grace; dive.heat = 0;
   shake = 12; puff(dive.u, dive.v, '#fff1da', 20, 260); sound('sawtooth', 200, 40, .4, .2);
   if (dive.hull > 0) return;
@@ -700,7 +702,7 @@ function stepDiveShip(dt, w) {
   if (touch) {
     w.tall ? dive.dragX = 0 : dive.dragY = 0;
     puff(dive.u + rnd(-14, 14), dive.v + touch * 15, Math.random() < .5 ? '#fff1da' : '#ffb066', 1, 150);
-    if (dive.inv <= 0 && (dive.heat += dt) > C.scrape) hurt();
+    if (dive.inv <= 0 && !guard && (dive.heat += dt) > C.scrape) hurt();
   } else dive.heat = Math.max(0, dive.heat - dt * 1.5);
   dive.cool -= dt; dive.beam = null;
   if (keys.Space || stick.id !== null || !$('pads').hidden) if (dive.phase !== 'in') {
@@ -716,7 +718,7 @@ function stepDive(dt) {
   }
   if (d.phase === 'lift') { if (d.t > .9) leaveCanyon(); return; }
   const w = view();
-  d.inv -= dt; d.cam += d.speed * dt;
+  stepGuard(dt); d.inv -= dt; d.cam += d.speed * dt;
   if (flying()) stepDiveShip(dt, w);
   else if (d.phase === 'won') {
     d.u += (d.speed + (d.t > 1.7 ? (d.t - 1.7) * 1500 : 0)) * dt; if (d.t < 1.7) d.v += (mid(d.u) - d.v) * dt; d.roll *= .9; d.push = d.t > 1.7 ? 1 : 0;
@@ -740,11 +742,12 @@ function stepDive(dt) {
 
   const near = (a, b, r) => (a.u - b.u) ** 2 + (a.v - b.v) ** 2 < r * r;
   stepBolts(dt, w); if (!flying()) d.beam = null;
+  const safeR = guard > 0 ? T.guardRadius * 1.35 : C.hitRadius;
   for (const s of d.shots) {
     s.u += (s.vu + d.speed) * dt; s.v += s.vv * dt; s.t -= dt; s.age += dt;
     if (s.t <= 0 || s.u < d.cam - 20 || s.u > d.cam + w.L + 40) s.dead = true;
     else if (s.age > .28 && solid(s.u, s.v)) { s.dead = true; puff(s.u, s.v, '#ff5c7a', 3, 80); }
-    else if (flying() && near(s, d, C.hitRadius + 6)) { s.dead = true; hurt(); }
+    else if (flying() && near(s, d, safeR + 6)) { s.dead = true; if (guard > 0) { puff(s.u, s.v, '#8fc7ff', 6, 130); sound('square', 900, 500, .06, .05); } else hurt(); }
   }
   for (const r of d.blasts) {
     r.t += dt / (r.wave ? .8 : .35);
@@ -756,7 +759,7 @@ function stepDive(dt) {
     }
   }
   if (flying()) {
-    for (const e of d.foes) if (!e.dead && !(e.t < 0) && d.inv <= 0 && near(e, d, e.r + 9)) { if (e.kind !== 'turret') hitFoe(e, 9); hurt(); }
+    for (const e of d.foes) if (!e.dead && !(e.t < 0) && near(e, d, e.r + (guard > 0 ? 24 : 9))) { if (guard > 0) hitFoe(e, 9); else if (d.inv <= 0) { if (e.kind !== 'turret') hitFoe(e, 9); hurt(); } }
     if (d.phase === 'boss' && [...d.boss.segs, d.boss].some(p => p.hp > 0 && near(p, d, p.r + 10))) hurt();
     for (const c of d.drops) {
       c.a += dt; const du = d.u - c.u, dv = d.v - c.v, l = Math.hypot(du, dv) || 1;
@@ -785,7 +788,7 @@ function toSpace() {
 }
 function leaveCanyon() {
   burst(port.x, port.y, rockTones()[5], 40, 260); burst(port.x, port.y, rockTones()[8], 14, 200); shake = Math.max(shake, 9); sound('triangle', 120, 35, .5, .2);
-  ship.shield = Math.max(T.shieldTime, fx.shield || 0); dive = null; port = null;
+  ship.shield = Math.max(T.shieldTime, guard, fx.shield || 0); dive = null; port = null;
 }
 
 // ---------- Schlucht zeichnen ----------
@@ -999,6 +1002,7 @@ function drawDive() {
   if (shown && (d.inv <= 0 || d.inv * 9 % 1 > .35)) at(d, () => {
     g.scale(1 + drop * 1.8, 1 + drop * 1.8); drawFighter(d.roll, d.phase === 'in' ? spring(part01(d.t, .5, 1.1)) : 1, d.push || 0, d.power);
     if (d.muzzle > 0) { const c = WEAPONS[d.weapon].color; if (d.weapon === 'pulse') for (const y of [-6, 6]) disc(34, y * (1 - Math.abs(d.roll) * .25), 4.5, '#f4ffb8'); else { disc(38, 0, 9, c); disc(38, 0, 5, '#ffffff'); } }
+    g.scale(1.35, 1.35); drawGuard();
   });
   if (d.heat > .05 && flying()) { g.strokeStyle = '#ffb066'; g.lineWidth = 4; g.beginPath(); g.arc(d.u, d.v, 46, 0, TAU * Math.min(1, d.heat / T.canyon.scrape)); g.stroke(); }
   for (const s of d.shots) at(s, () => { disc(0, 0, 9.5, '#a62f4d'); disc(0, 0, 7.2, '#ff5c7a'); disc(0, 0, 3.6, '#fff1da'); });
@@ -1090,6 +1094,30 @@ function takeExtra(p) {
   if (p.kind === 'shield') ship.shield = Math.max(ship.shield, T.extraTime);
   notes.push({ x: p.x, y: p.y - 26, text: EXTRAS[p.kind].name, t: 1.3 });
   burst(p.x, p.y, EXTRAS[p.kind].color, 14, 160); sound('triangle', 440, 1320, .28, .16);
+}
+function raiseGuard() {
+  if (mode !== 'play' || boss?.scene || respawn || guard > 0 || guardLoad < 1 || dive && !flying()) return;
+  guard = T.guardTime; guardLoad = 0; ship.shield = Math.max(ship.shield, guard);
+  if (dive) puff(dive.u, dive.v, '#8fc7ff', 16, 220); else burst(ship.x, ship.y, '#8fc7ff', 16, 200);
+  sound('sine', 260, 780, .35, .16);
+}
+// Lädt erst, wenn der Schild erloschen ist. Während Pause und Auftritt steht die Uhr.
+function stepGuard(dt) {
+  if (guard > 0) {
+    guard = Math.max(0, guard - dt);
+    if (!guard) sound('sine', 520, 180, .3, .12);
+  } else if (guardLoad < 1) {
+    guardLoad = Math.min(1, guardLoad + dt / T.guardCharge);
+    if (guardLoad === 1) sound('sine', 440, 660, .2, .1);
+  }
+}
+function drawGuard() {
+  if (guard <= 0 || guard < 1.5 && guard * 6 % 1 < .4) return; // blinkt kurz vor dem Ende
+  const R = T.guardRadius + (calm ? 0 : Math.sin(clock * 6));
+  g.globalAlpha = .2; disc(0, 0, R, '#8fc7ff');
+  g.globalAlpha = .95; g.strokeStyle = '#8fc7ff'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke();
+  g.globalAlpha = .7; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, R - 6, Math.PI * 1.08, Math.PI * 1.42); g.stroke();
+  g.globalAlpha = 1;
 }
 function firePulse() {
   if (mode !== 'play' || boss?.scene || respawn || gems < T.gemsForPulse || dive && !flying()) return;
@@ -1200,6 +1228,7 @@ function step(dt) {
   if (boss?.scene) return stepScene(dt);
   if (dive) return stepDive(dt); // das All steht still, bis das Schiff zurück ist
   for (const k in fx) fx[k] = Math.max(0, fx[k] - dt);
+  stepGuard(dt);
   const wd = fx.slow > 0 ? dt * T.slowFactor : dt; // Zeitlupe bremst alles ausser dem Schiff
   if (respawn) {
     respawn -= dt;
@@ -1289,7 +1318,10 @@ function step(dt) {
   for (const s of enemyShots) {
     move(s, wd); s.t -= wd;
     if (s.t > 0 && rocks.some(k => !k.dead && delta(s, k).d < k.r)) { s.t = 0; burst(s.x, s.y, '#ff5c7a', 4, 90); }
-    if (s.t > 0 && !respawn && delta(s, ship).d < ship.r * .8 + 5) { s.t = 0; crash(); }
+    if (s.t > 0 && !respawn && delta(s, ship).d < (guard ? T.guardRadius : ship.r * .8) + 5) {
+      s.t = 0;
+      if (guard) { burst(s.x, s.y, '#8fc7ff', 6, 130); sound('square', 900, 500, .06, .05); } else crash();
+    }
   }
   if (!respawn) {
     for (const e of gunners) if (!e.dead && !respawn && ship.shield <= 0 && delta(ship, e).d < e.r + ship.r * .7) { hitGunner(e, 9); crash(); }
@@ -1349,7 +1381,7 @@ function badge(kind, R) {
   g.stroke(); g.restore();
 }
 function drawShip() {
-  if (ship.shield > 0) { g.strokeStyle = '#7fe3d6'; g.lineWidth = 2.5; g.globalAlpha = .35 + .35 * Math.sin(ship.shield * 12); g.beginPath(); g.arc(0, 0, 26, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+  if (ship.shield > 0 && !guard) { g.strokeStyle = '#7fe3d6'; g.lineWidth = 2.5; g.globalAlpha = .35 + .35 * Math.sin(ship.shield * 12); g.beginPath(); g.arc(0, 0, 26, 0, TAU); g.stroke(); g.globalAlpha = 1; }
   g.rotate(ship.a);
   if (ship.burn) { shape([[-10, -6], [-rnd(22, 34), 0], [-10, 6]], '#ff5c7a'); shape([[-10, -3], [-rnd(15, 21), 0], [-10, 3]], '#d8f25a'); }
   shape([[2, -6], [-14, -17], [-10, -3]], '#d9744a'); shape([[2, 6], [-14, 17], [-10, 3]], '#96443a');
@@ -1461,7 +1493,7 @@ function drawArena(sky) {
   }]);
   if (flying) list.push([P(ship.x, ship.y)[1], () => {
     for (let z = 10; z < 18; z += 2) onPlane(ship, z, () => { g.rotate(ship.a); shape([[21, 0], [2, -8], [-14, -17], [-12, 0], [-14, 17], [2, 8]], z < 14 ? '#5f2a28' : '#96443a'); });
-    onPlane(ship, 19, drawShip);
+    onPlane(ship, 19, drawShip); around(ship, 36, drawGuard);
   }]);
   list.sort((a, b) => a[0] - b[0]).forEach(e => e[1]());
   for (const b of bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(...P(b.x, b.y, 18), b.r, b.color); } g.globalAlpha = 1;
@@ -1500,7 +1532,7 @@ function drawFlat() {
   });
   for (const s of enemyShots) drawEnemyShot(s);
   for (const s of shots) { g.strokeStyle = s.pierce ? '#d8f25a' : '#fff1da'; g.lineWidth = s.pierce ? 6 : 4; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - s.vx * .018, s.y - s.vy * .018); g.stroke(); }
-  if (ship && !respawn && mode !== 'menu' && mode !== 'over') around(ship, 28, () => { g.scale(landScale(), landScale()); drawShip(); });
+  if (ship && !respawn && mode !== 'menu' && mode !== 'over') { around(ship, 28, () => { g.scale(landScale(), landScale()); drawShip(); }); if (!dive) around(ship, 36, drawGuard); }
   for (const b of bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(b.x, b.y, b.r, b.color); } g.globalAlpha = 1;
 }
 // Kamerafahrt: Zoom auf den Gegner, ohne den Rand des Bodens freizulegen
@@ -1594,12 +1626,14 @@ function draw() {
 }
 let shown = '', bar = { x: 170, w: 210 }; // Platz für den Balken im Querformat: zwischen Text und Knöpfen
 function hud() {
-  const full = gems >= T.gemsForPulse, now = [score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth].join();
+  const wait = guard > 0 ? guard : (1 - guardLoad) * T.guardCharge, load = Math.round((guard > 0 ? guard / T.guardTime : guardLoad) * 100);
+  const full = gems >= T.gemsForPulse, now = [load, Math.ceil(wait), guard > 0, score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth].join();
   if (now === shown) return;
   shown = now;
   $('score').textContent = score.toLocaleString('de-CH');
-  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? 'Schlucht' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
+  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? 'Schlucht' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
+  $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = wait ? 'wait' : '';
   $('pause').hidden = mode !== 'play';
   $('full').hidden = !canFull || mode === 'play' && cv.clientWidth < 480; // sonst überdeckt der Knopf die Punkte
   const text = document.createRange(); text.selectNodeContents($('info'));
@@ -1653,6 +1687,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && canSkip()) return endScene();
   keys[e.code] = true;
   if (e.code === 'KeyX' && !e.repeat) firePulse();
+  if (e.code === 'KeyC' && !e.repeat) raiseGuard();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 addEventListener('blur', pause);
@@ -1678,6 +1713,7 @@ addEventListener('pointermove', e => {
 let fireId = null;
 $('fire').addEventListener('pointerdown', e => { e.preventDefault(); fireId = e.pointerId; touchFire = true; });
 $('pulse').addEventListener('pointerdown', e => { e.preventDefault(); firePulse(); });
+$('guard').addEventListener('pointerdown', e => { e.preventDefault(); raiseGuard(); });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventListener(t, e => {
   if (e.pointerId === stick.id) { stick.id = null; stick.dx = stick.dy = 0; }
   if (e.pointerId === fireId) { fireId = null; touchFire = false; }
