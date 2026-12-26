@@ -14,7 +14,15 @@ const T = {
   droneFromWave: 3, droneSpeed: 105, dronePoints: 250,
   gunnerFromWave: 2, gunnerSpeed: 85, gunnerHits: 3, gunnerPoints: 500, gunnerRange: 260,
   gunnerDelay: [1.8, 3], gunnerAim: 0.65, gunnerSpread: 0.07, enemyShotSpeed: 235, enemyShotLife: 2.6,
-  worldArea: 620000
+  worldArea: 620000,
+  canyon: { // Schluchtflug nach der Landung. Längen in Schluchteinheiten: 540 = Breite der Ansicht
+    landTime: 0.9, landing: 1.5, speed: 180, speedUp: 6, length: 8200, growth: 0.12,
+    hull: 3, grace: 1.3, hitRadius: 9, scrape: 0.45, // Treffer bis zum Verlust, Schonzeit, Trefferradius, erlaubtes Streifen
+    shipSpeed: 360, dragSpeed: 1100, dragGain: 1.25, boltSpeed: 950, foeShot: 242, waveHits: 6,
+    chainStep: 12, maxMult: 3, bossHits: 260, bossPoints: 2000, helpers: [6.5, 5], // Kern des Wächters; Nachschub alle … Sekunden, davor und nachdem der Kern offen liegt
+    segments: { gun: { r: 27, hp: 60 }, plate: { r: 25, hp: 75 }, hatch: { r: 23, hp: 45 } }, segPoints: 200, cleanPoints: 1000,
+    foes: { swarm: { r: 14, hp: 2, points: 10 }, turret: { r: 22, hp: 5, points: 40 }, hunter: { r: 26, hp: 14, points: 60 }, drill: { r: 20, hp: 5, points: 50 }, mine: { r: 17, hp: 3, points: 30 } }
+  }
 };
 
 const EXTRAS = {
@@ -44,22 +52,33 @@ let shake = 0, pauseWave = 0, droneTimer = 0, gunnerTimer = 0, respawn = 0, chai
 let iso = false, tilt = 0, q = 0, M = [1, 0, 0, 1], boss = null, bossOver = 0, practice = false, reached = 1, clock = 0;
 const levelOf = w => Math.max(1, Math.ceil(w / T.roundsPerLevel));
 
+// Ruckelt es, sinkt die Auflösung stufenweise. Bringt das nichts (etwa im Stromsparmodus), gilt wieder die alte.
+let quality = 1, probe = { t: 0, n: 0, before: 0, old: 1, done: false };
+function tune(ms) {
+  if (probe.done || mode !== 'play' || ms > 250) { probe.t = probe.n = 0; return; }
+  probe.t += ms; if (++probe.n < 90) return;
+  const avg = probe.t / probe.n; probe.t = probe.n = 0;
+  if (probe.before && avg > probe.before * .9) { quality = probe.old; probe.done = true; return resize(); }
+  probe.before = 0;
+  if (avg > 24 && quality > .5) { probe.old = quality; probe.before = avg; quality -= .25; resize(); }
+}
 let stale = true; // im Pausenbild nur neu zeichnen, wenn sich etwas ändert
 let safe = { l: 0, r: 0, t: 0, b: 0 }; // Aussparungen (Kamera, Home-Balken) in Bildschirmpixeln
 function resize() {
   const e = getComputedStyle($('safe')), px = k => parseFloat(e['padding' + k]) || 0;
   safe = { l: px('Left'), r: px('Right'), t: px('Top'), b: px('Bottom') };
-  const w = $('stage').clientWidth || 400, h = $('stage').clientHeight || 700, d = Math.min(devicePixelRatio || 1, 2);
+  const w = $('stage').clientWidth || 400, h = $('stage').clientHeight || 700, d = Math.min(devicePixelRatio || 1, 2) * quality;
   const oldW = W, oldH = H;
   S = Math.sqrt(w * h / T.worldArea); W = w / S; H = h / S;
   cv.width = w * d; cv.height = h * d; S *= d;
   if (iso) { // Isometrie ist um die Bildmitte gebaut: verschieben statt strecken
     for (const o of [...shots, ...crystals, ...enemyShots, ...pickups, ...rings, ...(boss ? [boss, ...boss.parts] : []), ship]) { o.x += (W - oldW) / 2; o.y += (H - oldH) / 2; }
-  } else for (const list of [rocks, shots, crystals, drones, gunners, enemyShots, pickups, ship ? [ship] : []])
+  } else for (const list of [rocks, shots, crystals, drones, gunners, enemyShots, pickups, port ? [port] : [], ship ? [ship] : []])
     for (const o of list) { o.x *= W / oldW; o.y *= H / oldH; }
+  stale = true;
+  if (W === oldW && H === oldH && stars.length) return; // nur die Auflösung hat sich geändert
   if (boss) boss.goal = fromScreenFull(.5, .4);
   for (const n of notes) if (n.big || n.fixed) n.x = W / 2;
-  stale = true;
   stars = Array.from({ length: 90 }, () => ({ x: rnd(0, W), y: rnd(0, H), r: rnd(.6, 2.2) }));
 }
 
@@ -137,6 +156,7 @@ function newShip() {
 }
 function startWave() {
   wave++; droneTimer = 8; gunnerTimer = 5;
+  if ((wave - 1) % T.roundsPerLevel === 0) makePort(); // ein Landeplatz je Level, bleibt bis zum Endgegner
   for (let i = 0; i < Math.min(3 + wave, 11); i++) {
     let p; do p = { x: rnd(0, W), y: rnd(0, H) }; while (delta(p, ship).d < 210);
     const a = rnd(0, TAU), v = T.rockSpeed[2] * (1 + wave * .06);
@@ -146,18 +166,18 @@ function startWave() {
   notes.push({ x: W / 2, y: H * .3, text: `Level ${levelOf(wave)} · Runde ${(wave - 1) % T.roundsPerLevel + 1}`, t: 1.6, big: true });
 }
 function newGame(from) {
-  iso = false; setTilt(0); boss = null; bossOver = 0; practice = !!from?.practice;
+  iso = false; setTilt(0); boss = null; bossOver = 0; dive = null; port = null; practice = ['canyon', 'keeper'].includes(from?.practice) ? from.practice : !!from?.practice;
   score = int(from?.score, 0, 1e9); wave = int(from?.wave, 1, 2997) - 1; lives = int(from?.lives ?? T.lives, 1, 99);
   gems = int(from?.gems, 0, T.gemsForPulse); nextLife = (Math.floor(score / T.extraLife) + 1) * T.extraLife;
   rocks = []; shots = []; crystals = []; drones = []; gunners = []; enemyShots = []; pickups = []; fx = {}; bits = []; rings = []; notes = [];
   respawn = 0; pauseWave = 0; chain = 0; chainOn = false; ship = newShip();
-  if (from?.boss) { wave++; startBoss(); } else startWave();
+  if (inCanyon()) { wave++; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
 }
 
 // ---------- Endgegner ----------
 function startBoss() {
   const level = levelOf(wave), kind = (level - 1) % 3, grow = 1 + (level - 1) * T.bossGrowth;
-  iso = true; pauseWave = 0;
+  iso = true; pauseWave = 0; port = null;
   const at = { x: W / 2, y: H / 2 };
   const part = (type, r, h, extra) => { const hp = Math.round((type === 'core' ? T.coreHits : T.segmentHits) * grow * (kind === 1 ? 1.4 : 1)); return { ...at, type, r, h, hp, max: hp, a: 0, flash: 0, aim: 0, ...extra }; };
   const parts = [part('core', kind ? 34 : 27, kind ? 44 : 34, {})];
@@ -325,6 +345,711 @@ function stepBoss(dt) {
   if (!respawn && ship.shield <= 0 && alive.some(p => delta(p, ship).d < p.r * .9 + ship.r * .7)) crash();
 }
 
+// ---------- Schlucht: Landung auf einem Asteroiden ----------
+// Eigene Welt in Schluchtkoordinaten: u läuft in Flugrichtung, v quer dazu (0 bis 540).
+// Im Hochformat zeigt u nach oben, im Querformat nach rechts. Die Regeln bleiben gleich.
+const ACROSS = 540, KNOT = 46;
+// Waffen der Schlucht. delay: Sekunden zwischen zwei Salven. Stufe 1 bis 4 verstärkt jede auf ihre Art.
+const WEAPONS = {
+  pulse: { name: 'Puls', color: '#d8f25a', delay: .22 },
+  scatter: { name: 'Streuer', color: '#ffb066', delay: .42 },      // enger Kugelfächer, aus der Nähe am stärksten
+  laser: { name: 'Laser', color: '#7fe3d6', delay: .06 },          // Dauerstrahl, brennt stärker, je länger er auf dem Ziel bleibt
+  rocket: { name: 'Raketen', color: '#c9a2ff', delay: .75 },       // lenken nur auf Ziele, die beim Abschuss vor dem Schiff liegen
+  arc: { name: 'Blitz', color: '#8fc7ff', delay: .5 },            // braucht ein Ziel in der Schusslinie, springt dann weiter
+  bounce: { name: 'Abpraller', color: '#fff1da', delay: .38 }       // schwere Sägeblätter, prallen von den Wänden ab
+};
+const ROCKS = [ // Farben je Level: Grund, Sims tief/hoch, Wand im Schatten/Licht, Fels, Fels oben, Krater, Ader
+  ['#1c0a12', '#331420', '#4c1f28', '#5f2a28', '#a04a3a', '#d9744a', '#ee9a68', '#b85a40', '#d8f25a'],
+  ['#100c24', '#1f1740', '#30245c', '#3d2f70', '#6b4fa0', '#9a78cf', '#b99ae6', '#7d5db4', '#7fe3d6'],
+  ['#07171d', '#10303a', '#1a4552', '#23586a', '#2f7f8c', '#4ea6aa', '#7cccc7', '#398a92', '#ffb066'],
+  ['#161205', '#2b240d', '#433818', '#5a4a1f', '#8a7230', '#c2a04a', '#dcc06e', '#a08238', '#7fe3d6']
+];
+const inCanyon = () => practice === 'canyon' || practice === 'keeper'; // Übungsflug, auf Wunsch direkt zum Wächter
+let port = null, dive = null; // Landeplatz im All und laufender Schluchtflug
+const rockTones = () => ROCKS[(levelOf(Math.max(1, wave)) - 1) % ROCKS.length];
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const hash = (i, s) => { const x = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
+
+function makePort() {
+  let p, n = 0; do p = { x: rnd(W * .18, W * .82), y: rnd(H * .22, H * .78) }; while (delta(p, ship).d < 200 && ++n < 60);
+  const a = rnd(0, TAU);
+  port = {
+    ...p, vx: Math.cos(a) * 14, vy: Math.sin(a) * 14, r: 78, a: rnd(0, TAU), hold: 0,
+    pts: Array.from({ length: 17 }, (_, i) => { const k = rnd(.88, 1.08), w = i / 17 * TAU; return [Math.cos(w) * k, Math.sin(w) * k]; })
+  };
+}
+// Landen: über den Landeplatz fliegen und den Schub loslassen, dann bremst das Schiff von selbst
+function stepPort(dt, wd) {
+  if (!port) return;
+  move(port, wd); port.a += wd * .08;
+  const d = delta(ship, port); port.near = !respawn && d.d < port.r * .95;
+  if (port.near && !ship.burn) {
+    const k = Math.min(1, dt * 5);
+    ship.vx += (port.vx + d.x * 2.5 - ship.vx) * k; ship.vy += (port.vy + d.y * 2.5 - ship.vy) * k;
+    port.hold += dt / T.canyon.landTime;
+    if (port.hold >= 1) startDive();
+  } else port.hold = Math.max(0, port.hold - dt * 2);
+}
+
+function startDive() {
+  const C = T.canyon, lvl = levelOf(wave), events = [], isles = [];
+  release(); enemyShots = []; shots = []; notes = [];
+  for (const k of [.36, .72]) isles.push({ u: C.length * k + rnd(-200, 200), len: 640, w: 46 });
+  let n = 0;
+  for (let at = 60; at < C.length - 500; at += rnd(250, 335) * Math.max(.65, 1.03 - lvl * .03)) {
+    const p = at / C.length, pool = ['swarm', 'swarm']; if (p > .08) pool.push('hunter', 'mines'); if (p > .22) pool.push('drill', 'hunter', 'pincer'); if (p > .5) pool.push('pincer', 'drill');
+    events.push({ at, kind: n++ ? pool[Math.floor(Math.random() * pool.length)] : 'swarm' });
+  }
+  for (let u = 1900, side = 1; u < C.length + 300; u += rnd(300, 460)) if (!isles.some(i => u > i.u - 60 && u < i.u + i.len + 60)) { events.push({ at: u - 2000, kind: 'turret', u, side }); side = Math.random() < .7 ? -side : side; }
+  for (const i of isles) events.push({ at: i.u - 2000, kind: 'turret', u: i.u + 64, side: 0 });
+  events.sort((a, b) => a.at - b.at);
+  dive = {
+    phase: practice ? 'in' : 'land', t: 0, seed: rnd(0, 500), lvl, grow: 1 + (Math.min(lvl, 10) - 1) * C.growth, cam: 0, speed: C.speed + Math.min(lvl, 10) * C.speedUp,
+    events, isles, foes: [], bolts: [], shots: [], drops: [], bits: [], blasts: [], swarms: {}, boss: null, clean: true, dragX: 0, dragY: 0,
+    hull: C.hull, weapon: 'pulse', power: 1, bag: [], arcs: [], beam: null, muzzle: 0, inv: 0, heat: 0, chain: 0, cool: 0, u: 0, v: ACROSS / 2, du: 0, dv: 0, roll: 0
+  };
+  dive.u = view().L * .3;
+  sound('sine', 700, 160, 1.1, .16);
+  if (practice === 'keeper') { // direkt vor den Kessel, ausgerüstet wie nach einem ordentlichen Anflug
+    const all = Object.keys(WEAPONS); Object.assign(dive, { cam: C.length - 300, events: [], weapon: all[Math.floor(Math.random() * all.length)], power: 3 });
+    dive.u = dive.cam + view().L * .3; gems = T.gemsForPulse;
+  }
+  if (practice) enterCanyon();
+}
+function enterCanyon() {
+  dive.phase = 'in'; dive.t = 0;
+  notes.push({ x: W / 2, y: H * .34, text: practice === 'keeper' ? 'Wächter' : 'Schlucht', t: practice === 'keeper' ? 1.2 : 1.9, big: true }, { x: W / 2, y: H * .34 + 34, text: $('pads').hidden ? 'Pfeile fliegen, Leertaste feuert' : 'Ziehen zum Fliegen, Feuer läuft von selbst', t: practice === 'keeper' ? 1.2 : 2.6, fixed: true });
+}
+const flying = () => dive && (dive.phase === 'in' || dive.phase === 'run' || dive.phase === 'boss');
+
+// ---------- Gelände ----------
+const smooth = (x, a, b) => ease(part01(x, a, b));
+const arena = u => smooth(u, T.canyon.length + 350, T.canyon.length + 900); // Kessel des Wächters
+const isleAt = u => dive.isles.find(i => u > i.u && u < i.u + i.len);
+const isleBump = u => { let k = 0; for (const i of dive.isles) k = Math.max(k, smooth(u, i.u - 260, i.u + 60) * (1 - smooth(u, i.u + i.len - 60, i.u + i.len + 260))); return k; };
+const mid = u => { const s = dive.seed, open = Math.max(arena(u), isleBump(u) * .8, 1 - smooth(u, 200, 900)); return ACROSS / 2 + (68 * Math.sin(u / 520 + s) + 34 * Math.sin(u / 243 + s * 2)) * (1 - open); };
+const half = u => 152 + 24 * Math.sin(u / 390 + dive.seed * 3) + (218 - 152) * Math.max(arena(u), isleBump(u));
+const rim = (i, side, inset, salt, jag) => clamp(mid(i * KNOT) + side * (half(i * KNOT) - inset) + (hash(i * 2 + (side > 0 ? 1 : 0), salt + Math.floor(dive.seed)) - .5) * 2 * jag, 16 - (inset < 0 ? 200 : 0), ACROSS - 16 + (inset < 0 ? 200 : 0));
+const wall = (u, side) => { const i = Math.floor(u / KNOT), f = u / KNOT - i; return rim(i, side, 0, 0, 15) * (1 - f) + rim(i + 1, side, 0, 0, 15) * f; };
+const isleKnot = (i, isle) => { const x = (i * 23 - isle.u) / isle.len; return x <= 0 || x >= 1 ? 0 : isle.w * Math.sin(x * Math.PI) ** .6 * (.86 + hash(i, 7) * .28); };
+const isleHalf = u => { const isle = isleAt(u); if (!isle) return 0; const i = Math.floor(u / 23), f = u / 23 - i; return isleKnot(i, isle) * (1 - f) + isleKnot(i + 1, isle) * f; };
+const solid = (u, v, pad = 0) => { if (v < wall(u, -1) + pad || v > wall(u, 1) - pad) return true; const h = isleHalf(u); return h > 0 && Math.abs(v - mid(u)) < h + pad; };
+// Gegner folgen einer Spur f (-1 bis 1) durch die Windungen und bleiben neben Felsinseln auf ihrer Seite
+function lane(e, u, f, pad = 34) {
+  const m = mid(u), lo = wall(u, -1) + pad, hi = wall(u, 1) - pad, h = isleHalf(u);
+  let v = clamp(m + f * (half(u) - pad), lo, hi);
+  if (isleBump(u) > .5) { e.lock ||= v < m ? -1 : 1; v = e.lock < 0 ? Math.min(v, m - h - pad * .8) : Math.max(v, m + h + pad * .8); } else e.lock = 0;
+  return clamp(v, lo, hi);
+}
+// Ansicht: k Massstab, L sichtbare Länge
+function view() {
+  const tall = H >= W, u = W / (cv.clientWidth || W), top = tall ? 0 : (40 + safe.t) * u, k = tall ? W / ACROSS : (H - top) / ACROSS;
+  return { tall, k, top, L: (tall ? H : W) / k, low: tall ? (118 + safe.b) * u / k : (safe.l + 40) * u / k };
+}
+const onScreen = (u, v) => { const w = view(), a = (u - dive.cam) * w.k; return w.tall ? [v * w.k, H - a] : [a, w.top + v * w.k]; };
+
+// ---------- Ablauf in der Schlucht ----------
+function puff(u, v, color, n, speed) {
+  for (let i = 0; i < n && dive.bits.length < 300; i++) { const a = rnd(0, TAU), q = rnd(.15, 1) * speed; dive.bits.push({ u, v, vu: Math.cos(a) * q, vv: Math.sin(a) * q, t: rnd(.25, .8), r: rnd(1.5, 5), color }); }
+}
+const blast = (u, v, r) => dive.blasts.push({ u, v, r, t: 0 });
+const say = (u, v, text) => { const [x, y] = onScreen(u, v); notes.push({ x: clamp(x, 60, W - 60), y, text, t: .9 }); };
+const mult = () => Math.min(T.canyon.maxMult, 1 + Math.floor(dive.chain / T.canyon.chainStep));
+function foeShot(u, v, a, speed = 1) { const q = T.canyon.foeShot * speed * (1 + Math.min(dive.lvl, 10) * .03); dive.shots.push({ u, v, vu: Math.cos(a) * q, vv: Math.sin(a) * q, t: 6, age: 0 }); }
+function hurt() {
+  if (dive.inv > 0 || dive.phase !== 'run' && dive.phase !== 'boss') return;
+  dive.hull--; dive.power = Math.max(1, dive.power - 1); dive.chain = 0; dive.clean = false; dive.inv = T.canyon.grace; dive.heat = 0;
+  shake = 12; puff(dive.u, dive.v, '#fff1da', 20, 260); sound('sawtooth', 200, 40, .4, .2);
+  if (dive.hull > 0) return;
+  dive.phase = 'dead'; dive.t = 0; lives--; fx = {}; shake = 20; blast(dive.u, dive.v, 120);
+  for (const c of ['#fff1da', '#d9744a', '#ff5c7a', '#7fe3d6']) puff(dive.u, dive.v, c, 22, 340);
+  sound('sawtooth', 140, 25, .9, .25);
+}
+function hitFoe(e, damage, quiet) {
+  if (e.dead) return;
+  e.hp -= damage; if (e.flash < -.09) e.flash = .05;
+  if (e.hp > 0) { if (!quiet) sound('square', 260, 160, .05, .035); return; }
+  e.dead = true;
+  const F = T.canyon.foes[e.kind], before = mult(), n = F.points * before; dive.chain++;
+  addScore(n); say(e.u, e.v, '+' + n);
+  puff(e.u, e.v, '#ff5c7a', e.kind === 'swarm' ? 10 : 20, 240); puff(e.u, e.v, '#fff1da', 6, 160); blast(e.u, e.v, F.r * 2.2);
+  sound('square', e.kind === 'swarm' ? 520 : 320, 50, .28, .09); shake = Math.max(shake, e.kind === 'swarm' ? 2 : 6);
+  if (mult() > before) { const [x, y] = onScreen(dive.u + 70, dive.v); notes.push({ x: clamp(x, 80, W - 80), y, text: `Serie ×${mult()}`, t: 1.2 }); sound('sine', 500, 1000, .2, .1); }
+  if (e.kind === 'swarm') { // Schwarm bis auf einen erledigt: Waffenmodul
+    const s = dive.swarms[e.id]; if (++s.killed === s.size - 1) dropModule(e.u, e.v); else if (Math.random() < .25) dive.drops.push({ u: e.u, v: e.v, kind: 'gem', a: 0 });
+  } else if (e.kind === 'hunter' && Math.random() < .5) dropModule(e.u, e.v);
+  else if (e.kind !== 'mine') {
+    const repair = e.kind !== 'turret' && dive.hull < T.canyon.hull && Math.random() < .22;
+    dive.drops.push({ u: e.u, v: e.v, kind: repair ? 'hull' : 'gem', a: 0 });
+  }
+}
+// Abwechselnd neue Waffe und Verstärkung. Der Beutel sorgt dafür, dass jede Waffe drankommt, bevor sich eine wiederholt.
+function dropModule(u, v) {
+  if (dive.modules = (dive.modules || 0) + 1, dive.modules % 2 === 0 && dive.power < 4) return dive.drops.push({ u, v, kind: 'power', a: 0 });
+  if (!dive.bag.length) dive.bag = Object.keys(WEAPONS).filter(k => k !== dive.weapon).map(k => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
+  let weapon = dive.bag.pop(); if (weapon === dive.weapon) weapon = dive.bag.pop() || 'pulse';
+  dive.drops.push({ u, v, kind: 'weapon', weapon, a: 0 });
+}
+function spawn(o) {
+  const F = T.canyon.foes, w = view(), top = dive.cam + w.L, make = (kind, x) => dive.foes.push({ kind, r: F[kind].r, hp: kind === 'swarm' ? F[kind].hp : Math.round(F[kind].hp * dive.grow), t: 0, a: Math.PI, flash: -1, aim: 0, v: ACROSS / 2, ...x });
+  if (o.kind === 'swarm' || o.kind === 'pincer') for (let side = 0, base = rnd(0, TAU), wide = o.kind === 'pincer' ? .9 : rnd(.65, .98); side < (o.kind === 'pincer' ? 2 : 1); side++) { // Zange: zwei gegenläufige Schwärme
+    const id = Math.random(), size = o.kind === 'pincer' ? 5 : 6, ph = base + side * Math.PI, fire = Math.floor(rnd(1, 4)); dive.swarms[id] = { size, killed: 0 };
+    for (let i = 0; i < size; i++) make('swarm', { id, i, u: top + 40, t: -i * .24, ph, wide, fire: i === fire || dive.lvl > 2 && i === fire + 1 });
+  }
+  if (o.kind === 'mines') { const gap = Math.floor(rnd(0, 4)); for (let i = 0; i < 4; i++) if (i !== gap) { const u = top + 50 + rnd(0, 60), e = {}; make('mine', { u, v: lane(e, u, -.85 + i * .57, 24), fuse: 0 }); } } // Sperre mit einer Lücke
+  if (o.kind === 'turret') make('turret', { u: o.u, side: o.side, v: o.side ? wall(o.u, o.side) - o.side * 6 : mid(o.u), cool: rnd(.6, 1.6) });
+  if (o.kind === 'hunter' && dive.foes.filter(e => e.kind === 'hunter').length < 2) make('hunter', { u: top + 60, s: w.L + 60, goal: rnd(.66, .8), ph: rnd(0, TAU), cool: rnd(.9, 1.5), burst: 0 });
+  if (o.kind === 'drill') make('drill', { u: top + 30, s: w.L + 30, f: null, dash: 0 });
+}
+function stepFoe(e, dt, w) {
+  e.t += dt; e.flash -= dt;
+  const aimAt = () => Math.atan2(dive.v - e.v, dive.u - e.u), glide = (v, q) => e.v += clamp(v - e.v, -q * dt, q * dt);
+  if (e.kind === 'swarm') {
+    if (e.t < 0) { e.u = dive.cam + w.L + 40; return; }
+    e.u = dive.cam + w.L + 40 - e.t * 235; const old = e.v, v = lane(e, e.u, clamp(Math.sin(e.t * 1.35 + e.ph) * 3.2, -1, 1) * e.wide, 24);
+    if (!e.seen) { e.seen = true; e.v = v; } else glide(v, 480);
+    e.a = Math.PI - clamp((e.v - old) / Math.max(dt, .001) / 420, -.7, .7);
+    if (e.fire && e.t > 1.3) { e.fire = false; foeShot(e.u, e.v, aimAt()); }
+  }
+  if (e.kind === 'turret') {
+    const s = e.u - dive.cam; let turn = aimAt() - e.a; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (!(e.aim > 0)) e.a += clamp(turn, -2.6 * dt, 2.6 * dt);
+    if (s < w.L - 20 && e.u > dive.u + 40) {
+      if (e.aim > 0) { if ((e.aim -= dt) <= 0) { foeShot(e.u + Math.cos(e.a) * 28, e.v + Math.sin(e.a) * 28, e.a); e.cool = e.twin ? rnd(1.4, 2) / (1 + Math.min(dive.lvl, 10) * .05) : .2; e.twin = !e.twin; sound('sawtooth', 380, 130, .12, .05); } }
+      else if ((e.cool -= dt) <= 0) e.aim = .45;
+    } else e.aim = 0;
+  }
+  if (e.kind === 'hunter') {
+    const goal = e.t > 9 ? w.L + 90 : w.L * e.goal; e.s += clamp(goal - e.s, -300 * dt, 220 * dt); e.u = dive.cam + e.s;
+    if (Math.abs(e.v - dive.v) < 46 && e.t > .8) e.ph += dt * 1.7; // schert aus der Schusslinie aus
+    glide(lane(e, e.u, Math.sin(e.t * 1.3 + e.ph) * .85, 40), e.t < .1 ? 9999 : 260);
+    if (e.t > 9 && e.s > w.L + 70) e.dead = true;
+    if (e.aim > 0) { if ((e.aim -= dt) <= 0) { e.burst = 3; e.next = 0; } }
+    else if (e.burst > 0) { if ((e.next -= dt) <= 0) { e.burst--; e.next = .16; for (const q of [-13, 13]) foeShot(e.u - 24, e.v + q, aimAt(), 1.1); sound('sawtooth', 460, 160, .1, .05); if (!e.burst) e.cool = 1.8; } }
+    else if (e.t < 8.5 && (e.cool -= dt) <= 0) e.aim = .5;
+  }
+  if (e.kind === 'drill') { // peilt an, zeigt die Bahn, rast dann der Schlucht entlang
+    if (!e.dash) {
+      e.s += (w.L - 60 - e.s) * Math.min(1, dt * 4); e.u = dive.cam + e.s;
+      if (e.t < .75) { e.f = clamp((dive.v - mid(dive.u)) / (half(dive.u) - 26), -1, 1); glide(lane(e, e.u, e.f, 26), 380); }
+      else { e.v = lane(e, e.u, e.f, 26); if (e.t > 1.35) { e.dash = 200; sound('sawtooth', 120, 700, .5, .1); } }
+    } else { e.dash = Math.min(860, e.dash + 1500 * dt); e.u += (dive.speed - e.dash) * dt; glide(lane(e, e.u, e.f, 26), 700); if (Math.random() < .5) puff(e.u + 26, e.v, '#ee9a68', 1, 50); }
+  }
+  if (e.kind === 'mine') { // steht still, zündet in der Nähe des Schiffs und streut Splitter
+    if (!e.fuse && Math.hypot(e.u - dive.u, e.v - dive.v) < 135) { e.fuse = .55; sound('square', 880, 880, .08, .05); }
+    if (e.fuse && (e.fuse -= dt) <= 0) { e.dead = true; blast(e.u, e.v, 70); puff(e.u, e.v, '#ffb066', 14, 240); shake = Math.max(shake, 5); sound('triangle', 160, 35, .35, .16); for (let i = 0; i < 8; i++) foeShot(e.u, e.v, e.a + i / 8 * TAU, .75); }
+  }
+  if (e.u < dive.cam - 60) e.dead = true;
+}
+// ---------- Wächter am Ende der Schlucht ----------
+// Sechs Segmente schützen den Kern: Geschütze feuern, Platten halten Schüsse ab, Brutkammern setzen Gegner aus.
+// Erst wenn alle zerstört sind, ist der Kern verwundbar. Dann greift der Wächter selbst an, auch mit Rammstössen.
+const segsLeft = type => dive.boss.segs.filter(p => p.hp > 0 && (!type || p.type === type));
+function stepKeeper(dt, w) {
+  const b = dive.boss, open = !segsLeft().length, hard = open && b.hp < b.max * .5, c = b.act, home = w.L * .75;
+  b.t += dt; b.flash -= dt; b.ping -= dt; for (const p of b.segs) p.flash -= dt;
+  b.open = clamp(b.open + (open ? dt * 1.5 : 0), 0, 1);
+  // Takt und Vorstoss ändern sich gleitend, damit der Wächter nie springt
+  const ram = c?.kind === 'ram'; b.pace += ((ram ? 0 : hard ? 1.35 : open ? 1.1 : .75) - b.pace) * Math.min(1, dt * (ram ? 6 : 1.5));
+  if (ram && c.aim <= 0 && !c.back) { c.v = Math.min(820, (c.v || 0) + 1900 * dt); b.s -= c.v * dt; if (b.s < w.low + 80) { c.back = true; shake = 12; sound('triangle', 120, 32, .5, .22); puff(b.u - 60, b.v, '#ffb066', 18, 260); for (let i = 0; i < 12; i++) foeShot(b.u, b.v, i / 12 * TAU, .8); } }
+  else b.s += clamp(home - b.s, -170 * dt, (ram ? 330 : 170) * dt);
+  if (ram && c.back && b.s > home - 5) { b.act = null; b.cool = .5; }
+  b.sway += b.pace * dt; b.u = dive.cam + b.s; b.v = ACROSS / 2 + Math.sin(b.sway) * 78;
+  for (const p of b.segs) { p.u = b.u + p.du; p.v = b.v + p.dv; p.a = Math.atan2(dive.v - p.v, dive.u - p.u); }
+  if (b.t < 2.2) return;
+  // Nachschub: kleine Gegner fliegen während des ganzen Kampfs ein
+  if ((b.help -= dt) <= 0) {
+    b.help = T.canyon.helpers[open ? 1 : 0] * rnd(.85, 1.15) * Math.max(.6, 1 - dive.lvl * .04); b.helped = (b.helped || 0) + 1;
+    if (dive.foes.filter(e => !e.dead).length < 14) spawn({ kind: b.helped % 3 === 0 ? 'drill' : b.helped % 4 === 0 ? 'mines' : 'swarm' });
+  }
+  if (b.act && !ram) {
+    if ((c.aim -= dt) > 0) return;
+    if ((c.next -= dt) <= 0) {
+      const n = c.n++, guns = segsLeft('gun');
+      if (c.kind === 'fan') { c.next += .42; for (let i = 0; i < 9; i++) foeShot(b.u - 82, b.v, Math.PI + (i - 4 + (n % 2 ? .5 : 0)) * .19, .9); if (n >= (hard ? 3 : 2)) b.act = null; }
+      if (c.kind === 'guns') { c.next += .24; for (const p of guns) foeShot(p.u + Math.cos(p.a) * 40, p.v + Math.sin(p.a) * 40, p.a, 1.15); if (n >= 3 || !guns.length) b.act = null; }
+      if (c.kind === 'spiral') { c.next += hard ? .07 : .085; for (const q of [-1, 1]) foeShot(b.u - 50, b.v, Math.PI + q * Math.sin(n * .23) * 1.15, .85); if (n >= 30) b.act = null; }
+      if (c.kind === 'brood') { c.next += .3; for (const p of segsLeft('hatch')) hatch(p, w); if (n >= 2 || !segsLeft('hatch').length) b.act = null; }
+      if (c.kind === 'guns' || n % 3 === 0) sound('sawtooth', 340, 120, .12, .06);
+      if (!b.act) b.cool = hard ? .4 : open ? .55 : .8;
+    }
+  } else if (ram) { if (c.aim > 0 && (c.aim -= dt) <= 0) sound('sawtooth', 90, 520, .5, .16); }
+  else if ((b.cool -= dt) <= 0) {
+    const list = open ? ['spiral', 'ram', 'fan'] : [segsLeft('gun').length ? 'guns' : 'spiral', 'fan', segsLeft('hatch').length ? 'brood' : segsLeft('gun').length ? 'guns' : 'fan'], kind = list[b.turn++ % 3];
+    b.act = { kind, aim: kind === 'ram' ? .95 : .6, next: 0, n: 0 }; if (kind === 'ram') sound('square', 420, 420, .5, .07);
+  }
+}
+// Brutkammer setzt ein kleines Schiff aus, das wie ein Schwarmgegner weiterfliegt
+function hatch(p, w) {
+  const F = T.canyon.foes.swarm, u = p.u - dive.cam; dive.swarms.brood = { size: 1e9, killed: 0 };
+  dive.foes.push({ kind: 'swarm', id: 'brood', i: 0, r: F.r, hp: F.hp, t: (w.L + 40 - u) / 235, ph: rnd(0, TAU), wide: rnd(.5, .95), seen: true, u: p.u, v: p.v, a: Math.PI, flash: -1, aim: 0 });
+  puff(p.u - 14, p.v, '#ffb066', 5, 120); sound('square', 300, 620, .12, .05);
+}
+function hitKeeper(part, damage, quiet) {
+  const b = dive.boss;
+  if (b.dead || part.hp <= 0) return;
+  if (part === b && segsLeft().length) { if (b.ping <= 0) { b.ping = .16; sound('square', 1400, 900, .05, .04); } return; } // Kern noch geschützt
+  part.hp -= damage; if (part.flash < -.09) part.flash = .05; if (!quiet) sound('square', 220, 130, .05, .035);
+  if (part.hp > 0) return;
+  if (part !== b) {
+    const left = segsLeft().length, n = T.canyon.segPoints; puff(part.u, part.v, '#ff5c7a', 26, 260); puff(part.u, part.v, '#fff1da', 10, 160); blast(part.u, part.v, 80); shake = 10; addScore(n); say(part.u, part.v, '+' + n); sound('sawtooth', 260, 35, .45, .16);
+    if (left % 2) dive.drops.push({ u: part.u, v: part.v, kind: 'gem', a: 0 }); else if (left === 2) dive.drops.push({ u: part.u, v: part.v, kind: dive.hull < T.canyon.hull ? 'hull' : 'power', a: 0 }); else dropModule(part.u, part.v);
+    if (!left) { if (dive.hull < T.canyon.hull) dive.drops.push({ u: b.u - 90, v: b.v, kind: 'hull', a: 0 }); b.act = null; b.cool = 1.3; b.turn = 0; shake = 16; blast(b.u, b.v, 130); notes.push({ x: W / 2, y: H * .42, text: 'Kern offen', t: 1.6, big: true }); sound('sine', 330, 990, .5, .16); }
+    return;
+  }
+  b.dead = true; b.flash = -1; for (const e of dive.foes) if (!e.dead && !(e.t < 0)) { e.dead = true; blast(e.u, e.v, 40); puff(e.u, e.v, '#ff5c7a', 8, 200); }
+  dive.foes = [];
+  dive.phase = 'won'; dive.t = 0; dive.shots = []; shake = 20; lastBang = 0;
+  const n = T.canyon.bossPoints * dive.lvl; addScore(n); gems = T.gemsForPulse;
+  if (dive.clean) addScore(T.canyon.cleanPoints);
+  notes = [{ x: W / 2, y: H * .3, text: 'Schlucht geräumt', t: 2.6, big: true }, { x: W / 2, y: H * .3 + 34, text: `+${n} und volle Druckwelle`, t: 2.6, fixed: true }];
+  if (dive.clean) notes.push({ x: W / 2, y: H * .3 + 62, text: `Ohne Treffer +${T.canyon.cleanPoints}`, t: 2.6, fixed: true });
+  sound('triangle', 220, 880, 1, .2);
+}
+let lastBang = 0;
+
+// Alles, was gerade getroffen werden kann
+function targets() { const t = dive.foes.filter(e => !e.dead && !(e.t < 0)); return dive.phase === 'boss' ? [...t, ...[...dive.boss.segs, dive.boss].filter(p => p.hp > 0)] : t; }
+const strike = (o, damage, quiet) => o.kind ? hitFoe(o, damage, quiet) : hitKeeper(o, damage, quiet);
+function boom(u, v, damage, r) {
+  blast(u, v, r * 1.2); puff(u, v, '#c9a2ff', 7, 200); sound('triangle', 190, 50, .2, .08);
+  for (const o of targets()) if (Math.hypot(o.u - u, o.v - v) < r + o.r * .6) strike(o, damage, true);
+}
+function fireWeapon() {
+  const p = dive.power, C = T.canyon, k = dive.weapon, span = 1 - Math.abs(dive.roll) * .25;
+  const add = (dv, a = 0, du = 26, o = {}) => { const q = o.speed || C.boltSpeed; dive.bolts.push({ kind: k, u: dive.u + du, v: dive.v + dv, vu: Math.cos(a) * q, vv: Math.sin(a) * q, a, life: 3, damage: 1, r: 2, ...o }); };
+  dive.muzzle = .04;
+  if (k === 'pulse') {
+    const damage = [1.4, 1.9, 1.9, 2.6][p - 1]; // höhere Stufen treffen härter, nicht breiter
+    add(-6 * span, 0, 34, { damage }); add(6 * span, 0, 34, { damage }); if (p >= 3) add(0, 0, 44, { damage });
+    sound('square', 820, 260, .07, .03);
+  }
+  if (k === 'scatter') { const n = 6 + p; for (let i = 0; i < n; i++) add(0, (i / (n - 1) - .5) * .3 + rnd(-.02, .02), 34, { speed: rnd(860, 1040), life: rnd(.58, .68), damage: 1.6, r: 2 }); sound('sawtooth', 300, 70, .14, .07); }
+  if (k === 'rocket') { const lock = ahead(12), n = [2, 2, 3, 4][p - 1]; for (let i = 0; i < n; i++) { const o = i - (n - 1) / 2; add(o * 12, 0, 6, { speed: 300, life: 2.2, damage: p > 1 ? 5.5 : 4.5, r: 3, lock }); } sound('sawtooth', 130, 420, .25, .06); }
+  if (k === 'bounce') { for (const a of [[0], [-.07, .07], [-.07, .07], [-.12, 0, .12]][p - 1]) add(a * 90, a, 30, { speed: 760, bounces: p > 3 ? 2 : 1, damage: p > 2 ? 4.4 : 3.6, r: 4 }); sound('triangle', 700, 420, .1, .07); }
+  if (k === 'arc') fireArc(p);
+}
+// Nächster Gegner in der Schusslinie, seitlich höchstens wide neben dem Schiff
+function ahead(wide) { let best = null; for (const o of targets()) if (o.u > dive.u + 10 && o.u < dive.cam + view().L && Math.abs(o.v - dive.v) < o.r + wide && (!best || o.u < best.u)) best = o; return best; }
+// Blitz: Das erste Ziel muss in der Schusslinie liegen, danach springt er weiter
+function fireArc(p) {
+  const clear = (a, b) => { for (let i = 1; i < 8; i++) if (solid(a.u + (b.u - a.u) * i / 8, a.v + (b.v - a.v) * i / 8, -8)) return false; return true; };
+  const list = targets().filter(o => o.u < dive.cam + view().L), hit = new Set(), pts = [[dive.u + 34, dive.v]]; let from = { u: dive.u + 34, v: dive.v }, reach = 560;
+  for (let i = 0; i <= Math.ceil(p / 2); i++) {
+    let best = null, d0 = reach; for (const o of list) { const d = Math.hypot(o.u - from.u, o.v - from.v) - o.r; if (!hit.has(o) && d < d0 && (i || o.u > dive.u + 10 && Math.abs(o.v - dive.v) < o.r + 1) && clear(from, o)) { d0 = d; best = o; } }
+    if (!best) break;
+    hit.add(best); pts.push([best.u, best.v]); from = best; reach = 130;
+  }
+  if (!hit.size) { pts.push([dive.u + 170, dive.v + rnd(-14, 14)]); }
+  dive.arcs.push({ pts, t: .13, seed: Math.random() * 99 }); sound('square', rnd(900, 1300), 180, .1, .045);
+  const first = [...hit][0];
+  for (const o of hit) { puff(o.u, o.v, '#8fc7ff', 3, 150); strike(o, (4.6 + p * 1.6) * (o === first ? 1 : .35), true); }
+}
+function fireLaser() {
+  const p = dive.power, w = view(), wide = p; let end = dive.u + 36; const top = dive.cam + w.L; while (end < top && !solid(end, dive.v)) end += 12;
+  dive.beam = { u: Math.min(end, top), wide };
+  if (dive.cool > 0) return;
+  dive.cool = WEAPONS.laser.delay; if (Math.random() < .5) sound('sawtooth', 210 + p * 30, 190 + p * 30, .09, .025);
+  if (end < top) puff(end, dive.v, '#7fe3d6', 1, 120);
+  for (const o of targets()) if (o.u > dive.u && o.u - o.r < dive.beam.u && Math.abs(o.v - dive.v) < o.r + wide) { puff(o.u - o.r * .6, dive.v, '#d8fffa', 1, 130); o.burn = dive.t - (o.burnt ?? -9) < .16 ? Math.min(1, o.burn + .11) : 0; o.burnt = dive.t; strike(o, (6 + (18 + p * 6) * o.burn) * WEAPONS.laser.delay, true); }
+}
+function stepBolts(dt, w) {
+  const d = dive;
+  for (const s of d.bolts) {
+    if (s.kind === 'rocket') { // lenkt nur auf das beim Abschuss erfasste Ziel, sonst geradeaus
+      const best = s.lock && !s.lock.dead && s.lock.hp > 0 && s.lock.u > s.u ? s.lock : null;
+      if (best) { let q = Math.atan2(best.v - s.v, best.u - s.u) - s.a; q = Math.atan2(Math.sin(q), Math.cos(q)); s.a += clamp(q, -2.6 * dt, 2.6 * dt); }
+      const q = Math.min(760, Math.hypot(s.vu, s.vv) + 900 * dt); s.vu = Math.cos(s.a) * q; s.vv = Math.sin(s.a) * q;
+      if (Math.random() < .5) puff(s.u - Math.cos(s.a) * 14, s.v - Math.sin(s.a) * 14, Math.random() < .5 ? '#fff1da' : '#c9a2ff', 1, 30);
+    }
+    s.u += (s.vu + d.speed) * dt; s.v += s.vv * dt;
+    if ((s.life -= dt) <= 0 || s.u > d.cam + w.L + 20 || s.u < d.cam - 20) { s.dead = true; continue; }
+    for (const o of targets()) if (Math.hypot(o.u - s.u, o.v - s.v) < o.r + s.r) {
+      s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 32); else { puff(s.u, s.v, WEAPONS[s.kind].color, 2, 110); strike(o, s.kind === 'scatter' ? s.damage * Math.min(1, .25 + s.life * 1.3) : s.damage); } // Streuer verliert mit der Distanz an Wirkung
+      break;
+    }
+    if (s.dead || !solid(s.u, s.v)) continue;
+    if (s.bounces-- > 0) { s.damage *= .45; // prallt ab, weg von der getroffenen Wand oder Insel
+      const m = mid(s.u), h = isleHalf(s.u), lo = wall(s.u, -1), hi = wall(s.u, 1);
+      if (h > 0 && Math.abs(s.v - m) < h) { const q = s.v < m ? -1 : 1; s.vv = q * Math.max(120, Math.abs(s.vv)); s.v = m + q * (h + 3); }
+      else if (s.v < lo) { s.vv = Math.max(120, Math.abs(s.vv)); s.v = lo + 3; } else { s.vv = -Math.max(120, Math.abs(s.vv)); s.v = hi - 3; }
+      s.a = Math.atan2(s.vv, s.vu); puff(s.u, s.v, '#ffe45c', 3, 160); sound('triangle', 1500, 1100, .04, .03); continue;
+    }
+    s.dead = true; if (s.kind === 'rocket') boom(s.u, s.v, s.damage, 32); else puff(s.u, s.v, rockTones()[6], 2, 90);
+  }
+  for (const a of d.arcs) a.t -= dt; d.arcs = d.arcs.filter(a => a.t > 0); d.muzzle -= dt;
+}
+function stepDiveShip(dt, w) {
+  const x = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), y = (keys.ArrowDown || keys.KeyS ? 1 : 0) - (keys.ArrowUp || keys.KeyW ? 1 : 0);
+  const l = Math.hypot(x, y) || 1, C = T.canyon, turn = (a, b) => w.tall ? [-b, a] : [a, b], [ku, kv] = turn(x / l, y / l), soft = Math.min(1, dt * 16);
+  dive.du += (ku * C.shipSpeed - dive.du) * soft; dive.dv += (kv * C.shipSpeed - dive.dv) * soft;
+  let mu = dive.du * dt, mv = dive.dv * dt;
+  // Finger: das Schiff folgt der Bewegung direkt, begrenzt auf eine Höchstgeschwindigkeit
+  const [pu, pv] = turn(dive.dragX, dive.dragY), far = Math.hypot(pu, pv);
+  if (far > .01) { const k = Math.min(1, C.dragSpeed * dt / far); mu += pu * k; mv += pv * k; dive.dragX *= 1 - k; dive.dragY *= 1 - k; }
+  dive.u += dive.speed * dt + mu; dive.v += mv;
+  dive.push = clamp(mu / Math.max(dt, .001) / C.shipSpeed, -1, 1);
+  dive.roll += (clamp(mv / Math.max(dt, .001) / C.shipSpeed, -1, 1) - dive.roll) * Math.min(1, dt * 9);
+  const lo = dive.cam + w.low, hi = dive.cam + w.L * .82; if (dive.u < lo || dive.u > hi) { dive.u = clamp(dive.u, lo, hi); w.tall ? dive.dragY = 0 : dive.dragX = 0; }
+  // Felswand: kurzes Streifen kostet nichts, längeres Schleifen eine Hülle
+  const R = 15, us = [dive.u - 14, dive.u, dive.u + 16], a = Math.max(...us.map(u => wall(u, -1))) + R, b = Math.min(...us.map(u => wall(u, 1))) - R;
+  let touch = 0;
+  if (dive.v < a) { dive.v = a; touch = -1; } else if (dive.v > b) { dive.v = b; touch = 1; }
+  const m = mid(dive.u), h = Math.max(...us.map(isleHalf));
+  if (h > 0 && Math.abs(dive.v - m) < h + R) { touch = dive.v < m ? 1 : -1; dive.v = m - touch * (h + R); }
+  if (touch) {
+    w.tall ? dive.dragX = 0 : dive.dragY = 0;
+    puff(dive.u + rnd(-14, 14), dive.v + touch * 15, Math.random() < .5 ? '#fff1da' : '#ffb066', 1, 150);
+    if (dive.inv <= 0 && (dive.heat += dt) > C.scrape) hurt();
+  } else dive.heat = Math.max(0, dive.heat - dt * 1.5);
+  dive.cool -= dt; dive.beam = null;
+  if (keys.Space || stick.id !== null || !$('pads').hidden) if (dive.phase !== 'in') {
+    if (dive.weapon === 'laser') fireLaser(); else if (dive.cool <= 0) { dive.cool = WEAPONS[dive.weapon].delay; fireWeapon(); }
+  }
+}
+function stepDive(dt) {
+  const d = dive, C = T.canyon; d.t += dt;
+  if (d.phase === 'land') {
+    const to = delta(ship, port), k = Math.min(1, dt * 6); ship.x += to.x * k; ship.y += to.y * k; ship.vx = ship.vy = 0; ship.burn = false; wrap(ship);
+    if (d.t > C.landing) enterCanyon();
+    return;
+  }
+  if (d.phase === 'lift') { if (d.t > .9) leaveCanyon(); return; }
+  const w = view();
+  d.inv -= dt; d.cam += d.speed * dt;
+  if (flying()) stepDiveShip(dt, w);
+  else if (d.phase === 'won') {
+    d.u += (d.speed + (d.t > 1.7 ? (d.t - 1.7) * 1500 : 0)) * dt; if (d.t < 1.7) d.v += (mid(d.u) - d.v) * dt; d.roll *= .9; d.push = d.t > 1.7 ? 1 : 0;
+    const b = d.boss; b.u += d.speed * dt;
+    if (d.t < 1.4 && d.t - lastBang > .11) { lastBang = d.t; const u = b.u + rnd(-60, 60), v = b.v + rnd(-100, 100); blast(u, v, rnd(40, 90)); puff(u, v, ['#ff5c7a', '#d8f25a', '#fff1da'][Math.floor(rnd(0, 3))], 12, 300); shake = Math.max(shake, 8); sound('triangle', rnd(90, 160), 35, .3, .14); }
+    if (d.t > 2.75) toSpace();
+  } else if (d.phase === 'dead' && d.t > 1.6) toSpace();
+  if (!dive || d.phase === 'lift') return;
+  if (d.phase === 'in' && d.t > 1.3) { d.phase = 'run'; d.t = 0; }
+
+  if (d.phase === 'run') {
+    while (d.events.length && d.events[0].at < d.cam) spawn(d.events.shift());
+    if (d.cam > C.length) {
+      d.phase = 'boss'; const hp = Math.round(C.bossHits * d.grow), seg = (type, side, du, dv) => { const hp = Math.round(C.segments[type].hp * d.grow); return { type, side, du, dv: dv * side, r: C.segments[type].r, hp, max: hp, flash: -1, a: Math.PI, u: 0, v: 0 }; };
+      d.boss = { r: 46, hp, max: hp, s: w.L + 150, u: dive.cam + w.L + 150, v: ACROSS / 2, t: 0, sway: 0, pace: .75, cool: 0, turn: 0, flash: -1, ping: 0, open: 0, help: 4, segs: [-1, 1].flatMap(side => [seg('plate', side, -58, 38), seg('gun', side, -12, 104), seg('hatch', side, 46, 64)]) };
+      notes.push({ x: W / 2, y: H * .4, text: 'WARNUNG', t: 1.8, big: true }, { x: W / 2, y: H * .4 + 34, text: 'Zuerst die sechs Segmente', t: 2.6, fixed: true }); for (const f of [520, 470]) sound('square', f, 390, .5, .07);
+    }
+  }
+  if (d.phase === 'boss') stepKeeper(dt, w);
+  for (const e of d.foes) if (!e.dead) stepFoe(e, dt, w);
+
+  const near = (a, b, r) => (a.u - b.u) ** 2 + (a.v - b.v) ** 2 < r * r;
+  stepBolts(dt, w); if (!flying()) d.beam = null;
+  for (const s of d.shots) {
+    s.u += (s.vu + d.speed) * dt; s.v += s.vv * dt; s.t -= dt; s.age += dt;
+    if (s.t <= 0 || s.u < d.cam - 20 || s.u > d.cam + w.L + 40) s.dead = true;
+    else if (s.age > .28 && solid(s.u, s.v)) { s.dead = true; puff(s.u, s.v, '#ff5c7a', 3, 80); }
+    else if (flying() && near(s, d, C.hitRadius + 6)) { s.dead = true; hurt(); }
+  }
+  for (const r of d.blasts) {
+    r.t += dt / (r.wave ? .8 : .35);
+    if (r.wave) { // Druckwelle: räumt Schüsse ab und trifft jeden Gegner einmal
+      r.u += d.speed * dt; const R = r.r * Math.sqrt(Math.min(1, r.t));
+      for (const s of d.shots) if (near(s, r, R)) s.dead = true;
+      for (const e of d.foes) if (!e.dead && !(e.t < 0) && !r.hit.has(e) && near(e, r, R)) { r.hit.add(e); hitFoe(e, C.waveHits); }
+      if (d.phase === 'boss') for (const p of [...d.boss.segs, d.boss]) if (d.phase === 'boss' && p.hp > 0 && !r.hit.has(p) && near(p, r, R)) { r.hit.add(p); hitKeeper(p, C.waveHits * 2); }
+    }
+  }
+  if (flying()) {
+    for (const e of d.foes) if (!e.dead && !(e.t < 0) && d.inv <= 0 && near(e, d, e.r + 9)) { if (e.kind !== 'turret') hitFoe(e, 9); hurt(); }
+    if (d.phase === 'boss' && [...d.boss.segs, d.boss].some(p => p.hp > 0 && near(p, d, p.r + 10))) hurt();
+    for (const c of d.drops) {
+      c.a += dt; const du = d.u - c.u, dv = d.v - c.v, l = Math.hypot(du, dv) || 1;
+      if (l < 120) { const q = (520 - l * 2) * dt; c.u += du / l * q + d.speed * dt * .8; c.v += dv / l * q; }
+      if (l < 30) { c.dead = true; takeDrop(c); }
+    }
+  }
+  for (const b of d.bits) { b.u += (b.vu + d.speed * .35) * dt; b.v += b.vv * dt; b.t -= dt; }
+  const alive = o => !o.dead; d.foes = d.foes.filter(alive); d.bolts = d.bolts.filter(alive); d.shots = d.shots.filter(alive);
+  d.drops = d.drops.filter(c => !c.dead && c.u > d.cam - 30); d.bits = d.bits.filter(b => b.t > 0); d.blasts = d.blasts.filter(r => r.t < 1);
+}
+function takeDrop(c) {
+  if (c.kind === 'gem') return takeGem(...onScreen(dive.u, dive.v));
+  if (c.kind === 'weapon') { dive.weapon = c.weapon; dive.cool = 0; say(dive.u + 50, dive.v, WEAPONS[c.weapon].name); }
+  else if (c.kind === 'hull') { dive.hull = Math.min(T.canyon.hull, dive.hull + 1); say(dive.u + 50, dive.v, 'Hülle repariert'); }
+  else if (dive.power < 4) { dive.power++; say(dive.u + 50, dive.v, `${WEAPONS[dive.weapon].name} Stufe ${dive.power}`); }
+  else { addScore(100); say(dive.u + 50, dive.v, '+100'); }
+  puff(dive.u, dive.v, c.kind === 'hull' ? '#7fe3d6' : c.kind === 'weapon' ? WEAPONS[c.weapon].color : '#d8f25a', 14, 170); sound('triangle', 440, 1320, .28, .14);
+}
+// Zurück ins All: im Übungsflug direkt ins Menü, sonst Kamerafahrt zurück
+function toSpace() {
+  const won = dive.phase === 'won';
+  if (practice || lives <= 0) { dive = null; port = null; return gameOver(won); }
+  dive.phase = 'lift'; dive.t = 0; release(); respawn = 0;
+  ship = { ...newShip(), x: port.x, y: port.y, shield: 9 };
+}
+function leaveCanyon() {
+  burst(port.x, port.y, rockTones()[5], 40, 260); burst(port.x, port.y, rockTones()[8], 14, 200); shake = Math.max(shake, 9); sound('triangle', 120, 35, .5, .2);
+  ship.shield = Math.max(T.shieldTime, fx.shield || 0); dive = null; port = null;
+}
+
+// ---------- Schlucht zeichnen ----------
+// Eine Felsschicht. depth: wie weit sie nach aussen reicht, bevor die nächste sie verdeckt (spart Füllfläche)
+function strata(w, inset, salt, jag, scale, top, shade, lit, drop, depth, shadow = true) {
+  const cu = dive.cam + w.L / 2, cv0 = ACROSS / 2, reach = w.L / 2 / scale + KNOT * 2, i0 = Math.floor((cu - reach) / KNOT), i1 = Math.ceil((cu + reach) / KNOT);
+  const X = u => cu + (u - cu) * scale, Y = v => cv0 + (v - cv0) * scale, sh = w.tall ? [-15, 12] : [12, 15];
+  const sides = [-1, 1].map(side => {
+    const line = []; for (let i = i0; i <= i1; i++) line.push([X(i * KNOT), Y(rim(i, side, inset, salt, jag))]);
+    return line;
+  }), band = (line, side, depth) => [...line, ...line.map(([u, v]) => [u, v + side * depth]).reverse()];
+  const isles = [];
+  for (const isle of dive.isles) if (isle.u < cu + reach && isle.u + isle.len > cu - reach && inset >= 0) {
+    const a = [], b = []; for (let i = Math.floor(isle.u / 23); i <= Math.ceil((isle.u + isle.len) / 23); i++) { const h = isleKnot(i, isle), m = mid(i * 23), q = h ? h + inset * .7 : 0; a.push([X(i * 23), Y(m - q)]); b.unshift([X(i * 23), Y(m + q)]); }
+    isles.push([...a, ...b]);
+  }
+  const at = (pts, du, dv) => pts.map(([u, v]) => [u + du, v + dv]), bands = sides.map((line, i) => band(line, i ? 1 : -1, 46));
+  if (shadow) { g.globalAlpha = .32; for (const p of [...bands, ...isles]) shape(at(p, sh[0] * 1.5, sh[1] * 1.5), '#000'); g.globalAlpha = 1; }
+  shape(at(bands[0], 0, drop), shade); shape(at(bands[1], 0, -drop), lit); for (const p of isles) { shape(at(p, 0, drop), shade); shape(at(p, 0, -drop), lit); }
+  sides.forEach((line, i) => shape(band(line, i ? 1 : -1, depth), top)); for (const p of isles) shape(p, top);
+}
+function drawCanyon(w) {
+  const c = rockTones(), cu = dive.cam + w.L / 2, par = (s, fn) => { g.save(); g.translate(cu, ACROSS / 2); g.scale(s, s); g.translate(-cu, -ACROSS / 2); fn(); g.restore(); };
+  const cells = (size, s, fn) => { const r = w.L / 2 / s + size; for (let i = Math.floor((cu - r) / size); i <= (cu + r) / size; i++) fn(i, i * size); };
+  g.fillStyle = c[0]; g.fillRect(dive.cam - 200, -900, w.L + 400, 2400);
+  par(.8, () => { // leuchtende Ader am Grund
+    g.lineJoin = 'bevel'; g.strokeStyle = c[8];
+    for (const [lw, a] of [[30, .1], [5, .6]]) { g.lineWidth = lw; g.globalAlpha = a; g.beginPath(); let first = true; cells(58, .8, (i, u) => { const v = mid(u) + (hash(i, 3) - .5) * 92; first ? g.moveTo(u, v) : g.lineTo(u, v); first = false; }); g.stroke(); }
+    g.globalAlpha = 1;
+  });
+  strata(w, 74, 21, 24, .86, c[1], c[0], c[2], 9, 170, false);
+  par(.92, () => cells(430, .92, (i, u) => { // Felsbogen tief unten
+    if (hash(i, 31) < .45 || u < 700) return; const a = wall(u, -1), b = wall(u, 1), t = 20 + hash(i, 32) * 16, m = mid(u);
+    g.globalAlpha = .35; shape([[u - t - 18, a], [u - t * .5 - 18, m], [u - t - 18, b], [u + t - 18, b], [u + t * .5 - 18, m], [u + t - 18, a]], '#000'); g.globalAlpha = 1;
+    shape([[u - t, a], [u - t * .5, m + 10], [u - t, b], [u + t, b], [u + t * .5, m - 8], [u + t, a]], c[2]); shape([[u + t * .4, a], [u + t * .2, m], [u + t * .4, b], [u + t, b], [u + t * .5, m - 8], [u + t, a]], c[3]);
+  }));
+  strata(w, 34, 11, 18, .94, c[2], c[1], c[3], 9, 150);
+  strata(w, 0, 0, 15, 1, c[5], c[3], c[4], 13, 260);
+  cells(150, 1, (i, u) => { // Kristalle an den Wänden
+    if (hash(i, 41) < .45) return; const side = hash(i, 42) < .5 ? -1 : 1, v = wall(u, side) + side * 4;
+    for (const [q, l, x] of [[-11, 17, -8], [9, 15, 9], [0, 27, 2]]) { const tip = [u + q + x, v - side * l]; shape([[u + q - 6, v], tip, [u + q + 6, v]], c[8]); shape([[u + q + 1, v], tip, [u + q + 6, v]], c[7]); }
+  });
+  cells(104, 1, (i, u) => { for (const side of [-1, 1]) { // Krater und Risse auf dem Fels
+    const k = i * 2 + side, r = 6 + hash(k, 51) * 15, x = u + hash(k, 53) * 60, v = wall(x, side) + side * (r + 14 + hash(k, 52) * 70);
+    if (v < -90 - r || v > ACROSS + 90 + r) continue;
+    disc(x, v, r, c[7]); disc(x + r * (w.tall ? -.2 : .2), v + r * .2, r * .74, c[4]);
+  } });
+  strata(w, -62, 5, 26, 1.07, c[6], c[7], c[5], 9, 1500);
+}
+const dart = (pts, side) => pts.map(([x, y]) => [x, y * side]);
+// Der Schluchtjäger, Nase zeigt nach +x. roll kippt ihn, open klappt die Flügel aus.
+function drawFighter(roll, open, push, power) {
+  const wing = s => (1 - Math.abs(roll) * .3 + s * roll * .1) * (.35 + .65 * open), f = calm ? .5 : Math.random();
+  const both = (pts, a, b) => { for (const s of [-1, 1]) shape(dart(pts, s * wing(s)), s * roll > .15 ? b || a : a); };
+  for (const s of [-1, 1]) { const y = 7.5 * s, l = 24 + f * 9 + push * 14; shape([[-23, y - 4.5], [-23 - l, y], [-23, y + 4.5]], '#ff5c7a'); shape([[-23, y - 2.6], [-23 - l * .62, y], [-23, y + 2.6]], '#d8f25a'); }
+  both([[-12, 5], [-31, 17], [-35, 15], [-27, 4]], '#7c3530', '#96443a');                       // Heckflossen
+  both([[14, 6], [-2, 30], [-19, 37], [-15, 20], [-23, 7]], '#96443a', '#b85a40');               // Flügel unten
+  both([[14, 6], [-2, 30], [-14, 34], [-10, 17], [-17, 7]], '#d9744a', '#ee9a68');
+  both([[14, 6], [-2, 30], [-6, 31], [6, 7]], '#ee9a68', '#ffc39a');                              // Vorderkante
+  both([[-4, 15], [-8, 25], [-11.5, 26], [-8.5, 14]], '#fff1da');                                  // Streifen
+  const glow = WEAPONS[dive.weapon].color; both([[8, 21], [8, 21.8 + power * .8], [-10, 22 + power * .8], [-10, 20.5]], glow); // Farbe zeigt die Waffe, Breite die Stufe
+  both([[14, 30], [14, 33], [-20, 34], [-20, 29]], '#3a2630'); both([[4, 30.4], [4, 32], [-20, 32.6], [-20, 30]], '#d3bfa3'); // Bordkanonen
+  both([[24, 3], [13, 14], [8, 14], [11, 4]], '#d9744a', '#ee9a68');                              // Entenflügel
+  both([[6, 7], [2, 11.5], [-18, 12], [-24, 6]], '#5f2a28'); both([[4, 7], [0, 10], [-18, 10.4], [-22, 6]], '#d3bfa3');
+  const body = (a, b) => { g.beginPath(); g.moveTo(38, 0); g.quadraticCurveTo(18, a * 9, -4, a * 8.5); g.lineTo(-25, a * 5.5); g.lineTo(-25, b * 5.5); g.lineTo(-4, b * 8.5); g.quadraticCurveTo(18, b * 9, 38, 0); g.fill(); };
+  g.fillStyle = '#fff1da'; body(-1, 1); g.fillStyle = '#d3bfa3'; body(0, 1);
+  shape([[38, 0], [27, -3.6], [24, 0], [27, 3.6]], glow);
+  shape([[-6, -2.4], [-24, -3.4], [-24, 3.4], [-6, 2.4]], '#0f444b'); shape([[-8, -1], [-22, -1.4], [-22, 1.4], [-8, 1]], '#7fe3d6');
+  g.save(); g.translate(0, -roll * 1.5); g.fillStyle = '#083238'; g.beginPath(); g.ellipse(9, 0, 10.5, 4.7, 0, 0, TAU); g.fill(); g.fillStyle = '#1c9aa0'; g.beginPath(); g.ellipse(9.6, 0, 8.6, 3.4, 0, 0, TAU); g.fill(); g.fillStyle = '#d8fffa'; g.beginPath(); g.ellipse(12, -1.4, 4, 1, 0, 0, TAU); g.fill(); g.restore();
+  for (const s of [-1, 1]) { g.fillStyle = '#3a2630'; g.fillRect(-27, 7.5 * s - 4, 6, 8); g.fillStyle = '#ffb066'; g.fillRect(-27, 7.5 * s - 2.5, 2, 5); }
+}
+function eyeball(x, y, r, a, iris = '#0f6a70') { disc(x, y + 1.5, r * 1.06, '#4f152a'); disc(x, y, r, '#fff1da'); disc(x + Math.cos(a) * r * .36, y + Math.sin(a) * r * .36, r * .55, iris); disc(x + Math.cos(a) * r * .45, y + Math.sin(a) * r * .45, r * .27, '#1b0a12'); }
+function drawFoe(e) {
+  const hot = e.flash > 0, col = c => hot ? '#fff1da' : c, both = (pts, a, b = a) => { shape(dart(pts, -1), col(a)); shape(dart(pts, 1), col(b)); };
+  if (e.kind === 'turret') {
+    const oct = r => Array.from({ length: 8 }, (_, i) => [Math.cos((i + .5) / 8 * TAU) * r, Math.sin((i + .5) / 8 * TAU) * r]);
+    shape(oct(25), '#3a1220'); shape(oct(21), col('#7d2440')); shape(oct(16), col('#c43e5f')); g.rotate(e.a);
+    g.fillStyle = '#4f152a'; g.fillRect(6, -6, 24, 12); g.fillStyle = col('#fff1da'); g.fillRect(6, -4, 22, 8); g.fillStyle = col('#b59c80'); g.fillRect(6, 0, 22, 4);
+    disc(0, 0, 11, col('#ff5c7a')); disc(-2, -2, 6, col('#ff8fa4')); if (e.aim > 0) disc(31, 0, 3 + 7 * (1 - e.aim / .45), '#ffd0d9');
+    return;
+  }
+  const look = Math.atan2(dive.v - e.v, dive.u - e.u) - (e.kind === 'swarm' ? e.a : Math.PI); g.rotate(e.kind === 'swarm' ? e.a : Math.PI);
+  if (e.kind === 'swarm') {
+    const f = Math.sin(e.t * 22 + e.i) * 3; both([[4, 5], [-9, 19 + f], [-17, 17 + f], [-8, 4]], '#a62f4d', '#7d2440'); shape([[-10, -4], [-22 - f, 0], [-10, 4]], '#ffb066');
+    shape([[17, 0], [5, -9], [-10, -7], [-14, 0], [-10, 7], [5, 9]], col('#c43e5f')); shape([[17, 0], [5, -9], [-10, -7], [-14, 0]], col('#ff5c7a')); eyeball(3, 0, 5.4, look);
+  }
+  if (e.kind === 'hunter') {
+    const f = calm ? 5 : rnd(0, 9); for (const s of [-1, 1]) shape([[-22, s * 12 - 4], [-36 - f, s * 12], [-22, s * 12 + 4]], '#ffb066');
+    both([[12, 8], [2, 36], [-16, 42], [-20, 30], [-14, 8]], '#7d2440', '#5c1a30'); both([[12, 8], [2, 36], [-9, 38], [-6, 8]], '#c43e5f', '#a62f4d'); both([[20, 34], [20, 39], [-14, 41], [-14, 33]], '#fff1da', '#b59c80');
+    both([[22, 10], [22, 16], [-20, 18], [-24, 8]], '#4f152a'); shape([[32, 0], [16, -13], [-16, -12], [-26, 0], [-16, 12], [16, 13]], col('#a62f4d')); shape([[32, 0], [16, -13], [-16, -12], [-26, 0]], col('#ff5c7a')); shape([[-4, -5], [-20, -4], [-20, 4], [-4, 5]], col('#7d2440'));
+    eyeball(9, 0, 8, look); if (e.aim > 0) for (const s of [-1, 1]) disc(26, 13 * s, 3 + 6 * (1 - e.aim / .5), '#ffd0d9');
+  }
+  if (e.kind === 'mine') {
+    const lit = e.fuse > 0 && e.fuse * 14 % 1 > .4, R = e.fuse > 0 ? 1.12 : 1; g.scale(R, R); g.rotate(e.t * .8 + e.u);
+    for (let i = 0; i < 8; i++) { g.rotate(TAU / 8); shape([[11, -4.5], [22, 0], [11, 4.5]], col(i % 2 ? '#d3bfa3' : '#fff1da')); }
+    disc(0, 0, 14, col('#5c1a30')); disc(-1.5, -1.5, 11.5, col('#a62f4d')); disc(0, 0, 6, lit ? '#fff1da' : '#ffb066'); return;
+  }
+  if (e.kind === 'drill') {
+    both([[-4, 10], [-14, 24], [-26, 22], [-22, 8]], '#7d2440', '#5c1a30'); shape([[-20, -7], [-34 - (e.dash ? rnd(10, 26) : 4), 0], [-20, 7]], '#ffb066');
+    shape([[8, -14], [-20, -12], [-24, 0], [-20, 12], [8, 14]], col('#a62f4d')); shape([[8, -14], [-20, -12], [-24, 0], [8, 0]], col('#ff5c7a')); eyeball(-7, 0, 6.5, look);
+    shape([[36, 0], [8, -15], [8, 15]], col('#d3bfa3')); shape([[36, 0], [8, -15], [8, 0]], col('#fff1da'));
+    g.strokeStyle = '#7c5a48'; g.lineWidth = 2.5; g.beginPath(); const q = calm ? 0 : e.t * (e.dash ? 9 : 3) % 1; for (let i = 0; i < 4; i++) { const x = 8 + (i + q) * 7, h = 15 * (1 - (x - 8) / 28); if (h > 0) { g.moveTo(x, -h); g.lineTo(Math.min(36, x + 5), Math.max(0, h - 3)); } } g.stroke();
+  }
+}
+function drawKeeper(b) {
+  const col = (c, p = b) => p.flash > 0 ? '#fff1da' : c, both = (pts, a, c = a) => { shape(dart(pts, -1), col(a)); shape(dart(pts, 1), col(c)); }, closed = b.segs.some(p => p.hp > 0), hard = !closed && b.hp < b.max * .5, wob = Math.sin(b.t * 3), c = b.act;
+  const oct = (R, color) => shape(Array.from({ length: 8 }, (_, i) => [Math.cos((i + .5) / 8 * TAU) * R, Math.sin((i + .5) / 8 * TAU) * R]), color);
+  if (c?.kind === 'ram' && c.aim > 0) { // Bahn des Rammstosses
+    g.globalAlpha = .16 + .1 * Math.sin(b.t * 20); g.fillStyle = '#ff5c7a'; g.fillRect(dive.cam, b.v - 46, b.u - dive.cam, 92); g.globalAlpha = .85; g.strokeStyle = '#ff5c7a'; g.lineWidth = 4; g.setLineDash([14, 14]);
+    g.beginPath(); for (const q of [-46, 46]) { g.moveTo(b.u, b.v + q); g.lineTo(dive.cam, b.v + q); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+  g.save(); g.translate(b.u, b.v); g.rotate(Math.PI); // lokale Koordinaten: +x zeigt zum Schiff
+  const push = c?.kind === 'ram' && c.aim <= 0 && !c.back ? 60 : 0;
+  for (const s of [-1, 1]) { const f = (calm ? 8 : rnd(4, 20)) + push; shape([[-58, s * 22 - 9], [-84 - f, s * 22], [-58, s * 22 + 9]], '#ff5c7a'); shape([[-58, s * 22 - 5], [-72 - f * .6, s * 22], [-58, s * 22 + 5]], '#ffb066'); }
+  for (const p of b.segs) if (p.type !== 'plate') { // Träger zu Geschützen und Brutkammern, nach der Zerstörung glühende Stümpfe
+    const x = -p.du, y = -p.dv, k = p.hp > 0 ? 1 : .55; g.lineCap = 'round';
+    for (const [lw, t] of [[20, '#4f152a'], [10, '#7d2440']]) { g.strokeStyle = t; g.lineWidth = lw; g.beginPath(); g.moveTo(-10, Math.sign(y) * 26); if (p.type === 'gun') g.lineTo(-10 - 12 * k, Math.sign(y) * (26 + 46 * k)); if (k === 1) g.lineTo(x, y); else if (p.type === 'hatch') g.lineTo(-30, Math.sign(y) * 44); g.stroke(); }
+    if (k < 1) disc(p.type === 'gun' ? -17 : -30, Math.sign(y) * (p.type === 'gun' ? 52 : 45), 6 + wob, '#ffb066');
+  }
+  for (let i = 0; i < 3; i++) both([[30 - i * 26, 34], [44 - i * 26 + wob * 2, 62 - i * 3], [18 - i * 26, 40]], '#fff1da', '#d3bfa3'); // Dornen
+  both([[64, 6], [52, 30], [22, 48], [-28, 52], [-60, 34], [-66, 0], [0, 0], [40, 0]], '#7d2440', '#5c1a30');
+  both([[50, 4], [40, 24], [16, 38], [-24, 41], [-48, 26], [-52, 0], [0, 0]], closed ? '#a62f4d' : '#ff5c7a', closed ? '#862540' : '#c43e5f');
+  both([[8, 38], [-4, 40], [-14, 0], [-2, 0]], '#7d2440', '#5c1a30'); both([[-26, 41], [-34, 34], [-40, 0], [-30, 0]], '#7d2440', '#5c1a30');
+  if (!closed) for (const s of [-1, 1]) { g.strokeStyle = '#ffb066'; g.lineWidth = 3 + wob * .6; g.beginPath(); g.moveTo(-6, s * 4); g.lineTo(-16, s * 14); g.lineTo(-11, s * 24); g.lineTo(-22, s * 34); g.stroke(); } // Risse
+  both([[58, 12], [78 + wob * 2, 22], [84 + wob * 2, 8], [66, 2]], '#fff1da', '#d3bfa3'); // Kiefer
+  if (c && ['fan', 'spiral'].includes(c.kind)) { g.globalAlpha = .55; disc(62, 0, 8 + 18 * (c.aim > 0 ? 1 - c.aim / .6 : .6), '#ffd0d9'); g.globalAlpha = 1; }
+  eyeball(20, 0, 20, Math.atan2(dive.v - b.v, dive.u - b.u) - Math.PI, closed ? '#0f6a70' : '#ff5c7a');
+  if (hard) { g.globalAlpha = .25 + .2 * wob; disc(20, 0, 27, '#ff5c7a'); g.globalAlpha = 1; }
+  if (b.open < 1 && !b.dead) { // Schutzkuppel, zerplatzt mit dem letzten Segment
+    const R = 66 + b.open * 80, k = 1 - b.open, hit = b.ping > 0; g.globalAlpha = (hit ? .32 : .13) * k; disc(0, 0, R, '#7fe3d6'); g.globalAlpha = (hit ? 1 : .6) * k; g.strokeStyle = '#7fe3d6'; g.lineWidth = hit ? 6 : 3; g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke(); g.globalAlpha = 1;
+  }
+  g.restore();
+  for (const p of b.segs) if (p.hp > 0) {
+    const C = x => col(x, p); g.save(); g.translate(p.u, p.v);
+    if (p.type === 'gun') {
+      oct(31, '#4f152a'); disc(0, 0, 25, C('#c43e5f')); g.rotate(p.a);
+      for (const s of [-1, 1]) { g.fillStyle = '#4f152a'; g.fillRect(8, s * 9 - 6, 34, 12); g.fillStyle = C('#fff1da'); g.fillRect(8, s * 9 - 4, 32, 8); } disc(0, 0, 17, C('#ff5c7a')); disc(-3, -3, 9, C('#ff8fa4'));
+      if (c?.kind === 'guns' && c.aim > 0) disc(44, 0, 4 + 10 * (1 - c.aim / .6), '#ffd0d9');
+    } else {
+      g.rotate(Math.PI); const y = -p.side; // +y zeigt nach aussen
+      if (p.type === 'plate') { shape(dart([[26, -26], [30, 6], [14, 30], [-14, 28], [-22, -22]], y), '#3a1220'); shape(dart([[21, -21], [25, 5], [11, 25], [-10, 23], [-16, -18]], y), C('#d3bfa3')); shape(dart([[21, -21], [25, 5], [11, 25], [6, 4], [8, -20]], y), C('#fff1da')); for (const [a, q] of [[0, -11], [-3, 12]]) disc(a, q * y, 3, '#7d2440'); }
+      else { const gape = c?.kind === 'brood' ? .55 + .45 * Math.abs(Math.sin(b.t * 9)) : .3 + .08 * wob; oct(26, '#4f152a'); disc(0, 0, 22, C('#a62f4d')); disc(-2, -3, 17, C('#c43e5f')); g.fillStyle = '#1b0a12'; g.beginPath(); g.ellipse(6, 0, 12 * gape + 3, 13, 0, 0, TAU); g.fill(); g.fillStyle = '#ffb066'; g.beginPath(); g.ellipse(6, 0, 7 * gape + 1, 8, 0, 0, TAU); g.fill(); }
+    }
+    g.restore();
+    if (p.hp < p.max) { g.fillStyle = '#0009'; const k = p.hp / p.max, tall = view().tall; if (tall) { g.fillRect(p.u + 33, p.v - 18, 5, 36); g.fillStyle = '#d8f25a'; g.fillRect(p.u + 33, p.v - 18, 5, 36 * k); } else { g.fillRect(p.u - 18, p.v - 38, 36, 5); g.fillStyle = '#d8f25a'; g.fillRect(p.u - 18, p.v - 38, 36 * k, 5); } }
+  }
+}
+function drawDrop(c) {
+  const [x, y] = [0, 0]; if (view().tall) g.rotate(Math.PI / 2);
+  if (c.kind === 'gem') { shape([[0, -11], [7, 0], [0, 11], [-7, 0]], '#9db52f'); shape([[0, -11], [0, 11], [-7, 0]], '#d8f25a'); shape([[0, -11], [0, 0], [-7, 0]], '#f4ffb8'); return; }
+  const k = c.kind === 'hull' ? '#7fe3d6' : c.kind === 'weapon' ? WEAPONS[c.weapon].color : '#d8f25a'; g.globalAlpha = .22; disc(x, y, 26 + Math.sin(c.a * 6) * 3, k); g.globalAlpha = 1; disc(x, y, 18, k); disc(x, y, 14.5, '#0a3b41');
+  g.strokeStyle = k; g.lineWidth = 3.6; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+  if (c.kind === 'weapon') {
+    g.lineWidth = 2.8; const line = (...p) => { g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); }, k2 = c.weapon;
+    if (k2 === 'pulse') { line(-4, 7, -4, -7); line(4, 7, 4, -7); }
+    if (k2 === 'scatter') for (const a of [-.8, -.4, 0, .4, .8]) line(Math.sin(a) * 5, 8 - Math.cos(a) * 5, Math.sin(a) * 15, 8 - Math.cos(a) * 15);
+    if (k2 === 'laser') { line(0, 9, 0, -9); line(-5, 5, -5, 9); line(5, 5, 5, 9); }
+    if (k2 === 'rocket') line(0, -9, 4, -3, 4, 5, 7, 9, -7, 9, -4, 5, -4, -3, 0, -9);
+    if (k2 === 'arc') line(3, -9, -4, 1, 3, 1, -3, 9);
+    if (k2 === 'bounce') { line(-7, 8, 5, 1, -5, -8); line(-5, -8, -5, -3); line(-5, -8, 0, -7); }
+  } else if (c.kind === 'hull') { g.moveTo(-7, 0); g.lineTo(7, 0); g.moveTo(0, -7); g.lineTo(0, 7); } else for (const q of [-2, 5]) { g.moveTo(-6, q + 2); g.lineTo(0, q - 4); g.lineTo(6, q + 2); }
+  g.stroke();
+}
+function drawBolts() {
+  const d = dive, ray = (u0, v0, u1, v1, wide, color, alpha = 1) => { g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = wide; g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke(); };
+  if (d.beam && flying()) {
+    const f = calm ? 1 : rnd(.85, 1.15), b = d.beam, u = d.u + 36;
+    for (const [k, c, a] of [[3.4, '#7fe3d6', .16], [2, '#7fe3d6', .5], [.9, '#eafffb', 1]]) ray(u, d.v, b.u, d.v, (b.wide + 3) * k * f, c, a);
+    g.globalAlpha = .8; disc(b.u, d.v, b.wide * 1.7 * f, '#d8fffa'); disc(u, d.v, b.wide * 1.2 * f, '#d8fffa');
+  }
+  for (const s of d.bolts) {
+    const x = Math.cos(s.a), y = Math.sin(s.a), c = WEAPONS[s.kind].color;
+    if (s.kind === 'pulse') { ray(s.u, s.v, s.u - x * 24, s.v - y * 24, 6, c, .45); ray(s.u, s.v, s.u - x * 15, s.v - y * 15, 3, '#fffbe8'); }
+    if (s.kind === 'scatter') { const k = Math.min(1, s.life * 9); ray(s.u, s.v, s.u - x * 13, s.v - y * 13, 7 * k, c, .5); g.globalAlpha = 1; disc(s.u, s.v, 3.6 * k, '#fff1da'); }
+    if (s.kind === 'rocket') { g.globalAlpha = 1; g.save(); g.translate(s.u, s.v); g.rotate(s.a); shape([[-10, -3], [-20 - rnd(0, 9), 0], [-10, 3]], '#ffb066'); shape([[-6, -4], [-12, -8], [-11, 0], [-12, 8], [-6, 4]], '#7d5db4'); shape([[13, 0], [6, -4.5], [-10, -4.5], [-10, 4.5], [6, 4.5]], '#fff1da'); shape([[13, 0], [6, -4.5], [6, 4.5]], c); g.restore(); }
+    if (s.kind === 'bounce') { g.globalAlpha = .3; ray(s.u, s.v, s.u - x * 34, s.v - y * 34, 8, '#ffe45c', .3); g.globalAlpha = 1; g.save(); g.translate(s.u, s.v); g.rotate(s.life * 26); shape(Array.from({ length: 16 }, (_, i) => { const w = i / 16 * TAU + (i % 2 ? .22 : 0), q = i % 2 ? 7.5 : 12; return [Math.cos(w) * q, Math.sin(w) * q]; }), c); disc(0, 0, 4, '#96443a'); g.restore(); }
+  }
+  g.lineJoin = 'round';
+  for (const a of d.arcs) for (const [wide, c, al] of [[11, '#8fc7ff', .3], [5, '#8fc7ff', .85], [2.2, '#ffffff', 1]]) { // gezackte Linie, bei jedem Bild anders
+    g.globalAlpha = al * Math.min(1, a.t * 14); g.strokeStyle = c; g.lineWidth = wide; g.beginPath(); g.moveTo(...a.pts[0]);
+    for (let i = 1; i < a.pts.length; i++) { const [u0, v0] = a.pts[i - 1], [u1, v1] = a.pts[i], n = Math.max(2, Math.round(Math.hypot(u1 - u0, v1 - v0) / 26)), step = Math.floor(a.t * 40); for (let k = 1; k <= n; k++) { const o = k < n ? (hash(k + i * 31 + step * 7, a.seed) - .5) * 30 : 0, q = k / n; g.lineTo(u0 + (u1 - u0) * q + o * .5, v0 + (v1 - v0) * q + o); } }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+function drawDive() {
+  const d = dive, w = view(), at = (o, fn) => { g.save(); g.translate(o.u, o.v); fn(); g.restore(); }, sh = w.tall ? [-34, 24] : [24, 34];
+  g.save(); if (w.tall) { g.translate(0, H); g.rotate(-Math.PI / 2); } else g.translate(0, w.top); g.scale(w.k, w.k); g.translate(-d.cam, 0);
+  drawCanyon(w);
+  const drop = d.phase === 'in' ? 1 - ease(part01(d.t, .1, 1.15)) : 0, shown = d.phase !== 'dead';
+  g.globalAlpha = .3; for (const e of d.foes) if (e.kind !== 'turret' && !(e.t < 0)) disc(e.u + sh[0] * .8, e.v + sh[1] * .8, e.r * .85, '#000');
+  if (d.boss && !d.boss.dead) { disc(d.boss.u + sh[0], d.boss.v + sh[1], 58, '#000'); for (const a of d.boss.segs) if (a.hp > 0) disc(a.u + sh[0], a.v + sh[1], 26, '#000'); }
+  if (shown) { g.save(); g.translate(d.u + sh[0] * (1 + drop * 4), d.v + sh[1] * (1 + drop * 4)); g.scale(.8, .8); shape([[36, 0], [10, 8], [-2, 30], [-18, 36], [-24, 8], [-24, -8], [-18, -36], [-2, -30], [10, -8]], '#000'); g.restore(); }
+  g.globalAlpha = 1;
+  for (const e of d.foes) if (e.kind === 'turret') at(e, () => drawFoe(e));
+  for (const e of d.foes) if (e.kind === 'drill' && !e.dash && e.t > .3) { // angekündigte Bahn
+    g.strokeStyle = '#ff5c7a'; g.globalAlpha = e.t > .75 ? .85 : .4; g.lineWidth = 4; g.setLineDash([12, 14]); g.beginPath(); const ghost = { lock: e.lock };
+    for (let u = e.u - 30; u > d.cam - 20; u -= 24) g.lineTo(u, lane(ghost, u, e.f, 26)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+  for (const c of d.drops) at(c, () => drawDrop(c));
+  for (const e of d.foes) if (e.kind !== 'turret' && !(e.t < 0)) at(e, () => drawFoe(e));
+  if (d.boss && !(d.boss.dead && d.t > 1.4)) drawKeeper(d.boss);
+  g.lineCap = 'round';
+  drawBolts();
+  for (const r of d.blasts) {
+    const q = Math.sqrt(Math.min(1, r.t)); g.globalAlpha = 1 - r.t;
+    if (r.wave) { g.strokeStyle = '#d8f25a'; g.lineWidth = 22 * (1 - r.t) + 3; g.beginPath(); g.arc(r.u, r.v, r.r * q, 0, TAU); g.stroke(); g.globalAlpha = .12 * (1 - r.t); disc(r.u, r.v, r.r * q, '#d8f25a'); }
+    else { disc(r.u, r.v, r.r * q * .8, r.t < .3 ? '#fff1da' : '#ffb066'); g.strokeStyle = '#fff1da'; g.lineWidth = 4 * (1 - r.t); g.beginPath(); g.arc(r.u, r.v, r.r * q, 0, TAU); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+  if (shown && (d.inv <= 0 || d.inv * 9 % 1 > .35)) at(d, () => {
+    g.scale(1 + drop * 1.8, 1 + drop * 1.8); drawFighter(d.roll, d.phase === 'in' ? spring(part01(d.t, .5, 1.1)) : 1, d.push || 0, d.power);
+    if (d.muzzle > 0) { const c = WEAPONS[d.weapon].color; if (d.weapon === 'pulse') for (const y of [-6, 6]) disc(34, y * (1 - Math.abs(d.roll) * .25), 4.5, '#f4ffb8'); else { disc(38, 0, 9, c); disc(38, 0, 5, '#ffffff'); } }
+  });
+  if (d.heat > .05 && flying()) { g.strokeStyle = '#ffb066'; g.lineWidth = 4; g.beginPath(); g.arc(d.u, d.v, 46, 0, TAU * Math.min(1, d.heat / T.canyon.scrape)); g.stroke(); }
+  for (const s of d.shots) at(s, () => { disc(0, 0, 9.5, '#a62f4d'); disc(0, 0, 7.2, '#ff5c7a'); disc(0, 0, 3.6, '#fff1da'); });
+  for (const b of d.bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(b.u, b.v, b.r, b.color); }
+  if (!calm) { g.globalAlpha = .16; g.strokeStyle = '#fff1da'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 12; i++) { const q = w.L + 200, u = d.cam + q - (d.cam * (1.1 + hash(i, 61) * .8) + hash(i, 62) * q) % q - 100, v = hash(i, 63) * ACROSS; g.moveTo(u, v); g.lineTo(u + 46, v); } g.stroke(); } // Staub zeigt das Tempo
+  g.globalAlpha = 1; g.restore();
+}
+// Anzeige oben: Hülle, Serie und Weg bis zum Wächter, in Bildschirmpixeln
+function drawDiveHud() {
+  const d = cv.width / (cv.clientWidth || 1), cw = cv.clientWidth, flat = cv.clientHeight < 521 && W > H, shade = (flat ? 64 : 124) + safe.t; g.setTransform(d, 0, 0, d, 0, 0);
+  const fade = g.createLinearGradient(0, 0, 0, shade); fade.addColorStop(0, '#0a0408d9'); fade.addColorStop(.6, '#0a040899'); fade.addColorStop(1, '#0a040800'); g.fillStyle = fade; g.fillRect(0, 0, cw, shade);
+  if (dive.phase === 'in') return;
+  const wd = flat ? bar.w : Math.min(cw - 32, 420), x = flat ? bar.x : (cw - wd) / 2, y = (flat ? 34 : 90) + safe.t, b = dive.boss;
+  const sum = k => [b, ...b.segs].reduce((n, p) => n + Math.max(0, p[k]), 0), left = b ? segsLeft().length : 0;
+  const full = b ? b.hp <= 0 ? 0 : sum('hp') / sum('max') : Math.min(1, dive.cam / T.canyon.length);
+  g.fillStyle = '#0009'; g.fillRect(x, y, wd, 8); g.fillStyle = b ? '#ff5c7a' : rockTones()[8]; g.fillRect(x, y, wd * full, 8);
+  g.font = '600 14px Rubik,sans-serif'; g.fillStyle = '#fff1da'; g.textAlign = 'left'; g.fillText('Hülle', x, y - 7);
+  for (let i = 0; i < T.canyon.hull; i++) { const a = x + 44 + i * 19, on = i < dive.hull; shape([[a + 4, y - 18], [a + 17, y - 18], [a + 13, y - 7], [a, y - 7]], on ? dive.hull === 1 ? '#ff5c7a' : '#7fe3d6' : '#ffffff30'); }
+  g.textAlign = 'right'; g.fillStyle = '#fff1da'; g.fillText(`${WEAPONS[dive.weapon].name} ${dive.power}` + (b ? left ? ` · noch ${left} ${left === 1 ? 'Segment' : 'Segmente'}` : ' · Kern offen' : mult() > 1 ? ` · Serie ×${mult()}` : ''), x + wd, y - 7);
+}
+// Landeplatz im All
+function drawPort() {
+  if (!port) return;
+  around(port, port.r * 1.5, () => {
+    const c = rockTones(), p = port, r = p.r, cs = Math.cos(p.a), sn = Math.sin(p.a), turn = ([x, y]) => [(x * cs - y * sn) * r, (x * sn + y * cs) * r];
+    g.save(); shape(p.pts.map(turn), c[3]); g.clip(); disc(-r * .22, -r * .24, r, c[5]); disc(-r * .46, -r * .5, r * .6, c[6]);
+    for (const [x, y, q] of [[-.6, .3, .14], [.55, -.45, .17], [.5, .55, .11], [-.35, -.65, .1]]) { const [a, b] = turn([x, y]); disc(a, b, q * r, c[3]); disc(a + 3, b + 3, q * r * .74, c[7]); }
+    const crack = (k, color) => { const top = [], low = []; for (let i = 0; i <= 10; i++) { const x = -1.1 + i * .22, m = Math.sin(i * 1.3) * .13, h = (.09 + hash(i, 5) * .08) * k; top.push(turn([x, m - h])); low.unshift(turn([x, m + h])); } shape([...top, ...low], color); };
+    crack(1.5, c[3]); crack(1.05, c[1]); crack(.28, c[8]); g.restore();
+    if (dive) return;
+    const pulse = calm ? .5 : (clock * .8) % 1; g.strokeStyle = '#7fe3d6'; g.globalAlpha = .7 * (1 - pulse); g.lineWidth = 2; g.beginPath(); g.arc(0, 0, r * (.75 + pulse * .55), 0, TAU); g.stroke();
+    g.globalAlpha = 1; g.lineWidth = 3; g.setLineDash([14, 10]); g.lineDashOffset = calm ? 0 : -clock * 14; g.beginPath(); g.arc(0, 0, r * 1.18, 0, TAU); g.stroke(); g.setLineDash([]);
+    if (p.hold > 0) { g.strokeStyle = '#d8f25a'; g.lineWidth = 8; g.beginPath(); g.arc(0, 0, r * 1.18, -TAU / 4, -TAU / 4 + TAU * Math.min(1, p.hold)); g.stroke(); }
+    { g.font = '600 17px Rubik,sans-serif'; g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#06282d'; const text = p.near && ship.burn ? 'Schub loslassen' : p.hold > 0 ? 'Landung' : 'Landeplatz'; g.strokeText(text, 0, r * 1.18 + 22); g.fillStyle = '#7fe3d6'; g.fillText(text, 0, r * 1.18 + 22); }
+  });
+}
+// Kamerafahrt zum Asteroiden hin (Landung) und zurück (Start)
+const diveZoom = () => dive.phase === 'land' ? part01(dive.t, 0, T.canyon.landing) ** 2.2 : 1 - ease(part01(dive.t, 0, .9));
+function portCamera() {
+  if (calm) return; const k = diveZoom(), z = 1 + k * 9;
+  g.translate(W / 2 + (port.x - W / 2) * (1 - k), H / 2 + (port.y - H / 2) * (1 - k)); g.scale(z, z); g.translate(-port.x, -port.y);
+}
+const landScale = () => dive ? (1 - .5 * diveZoom()) / (calm ? 1 : 1 + diveZoom() * 9) : 1;
+// Kreisblende zwischen All und Schlucht
+function drawIris() {
+  const t = dive.t, open = dive.phase === 'land' ? 1 - ease(part01(t, T.canyon.landing - .45, T.canyon.landing - .03)) : dive.phase === 'in' ? ease(part01(t, 0, .5)) : dive.phase === 'won' ? 1 - ease(part01(t, 2.3, 2.7)) : dive.phase === 'dead' ? 1 - ease(part01(t, 1.1, 1.55)) : dive.phase === 'lift' ? ease(part01(t, 0, .45)) : 1;
+  if (open >= 1) return; g.setTransform(S, 0, 0, S, 0, 0); g.fillStyle = rockTones()[0];
+  if (calm) { g.globalAlpha = 1 - open; g.fillRect(0, 0, W, H); g.globalAlpha = 1; return; }
+  g.beginPath(); g.rect(0, 0, W, H); g.arc(W / 2, H / 2, Math.hypot(W, H) / 2 * open, 0, TAU, true); g.fill();
+}
+
 function burst(x, y, color, n, speed) {
   for (let i = 0; i < n && bits.length < 260; i++) {
     const a = rnd(0, TAU), v = rnd(.2, 1) * speed;
@@ -367,8 +1092,9 @@ function takeExtra(p) {
   burst(p.x, p.y, EXTRAS[p.kind].color, 14, 160); sound('triangle', 440, 1320, .28, .16);
 }
 function firePulse() {
-  if (mode !== 'play' || boss?.scene || respawn || gems < T.gemsForPulse) return;
+  if (mode !== 'play' || boss?.scene || respawn || gems < T.gemsForPulse || dive && !flying()) return;
   gems = 0; shake = 9;
+  if (dive) { dive.blasts.push({ u: dive.u, v: dive.v, r: 760, t: 0, wave: true, hit: new Set() }); return sound('sawtooth', 320, 35, .8, .2); }
   rings.push({ x: ship.x, y: ship.y, t: 0, hit: new Set() }); chain = 0; chainOn = true;
   sound('sawtooth', 320, 35, T.pulseTime, .2);
 }
@@ -423,6 +1149,11 @@ function stepGunner(e, dt) {
   e.a += Math.max(-3 * dt, Math.min(3 * dt, Math.atan2(Math.sin(want), Math.cos(want))));
   if ((e.cool -= dt) <= 0) { e.aim = T.gunnerAim; e.a += rnd(-T.gunnerSpread, T.gunnerSpread); }
 }
+function takeGem(x, y) {
+  addScore(10);
+  if (gems < T.gemsForPulse && ++gems === T.gemsForPulse) { notes.push({ x, y: y - 34, text: 'Druckwelle bereit', t: 1.2 }); sound('sine', 520, 1040, .3, .14); }
+  else sound('sine', 700 + gems * 60, 900 + gems * 60, .1, .09);
+}
 function killDrone(e) {
   if (e.dead) return;
   e.dead = true; burst(e.x, e.y, '#ff5c7a', 18, 220);
@@ -467,12 +1198,15 @@ function readInput(dt) {
 // ---------- Spielschritt ----------
 function step(dt) {
   if (boss?.scene) return stepScene(dt);
+  if (dive) return stepDive(dt); // das All steht still, bis das Schiff zurück ist
   for (const k in fx) fx[k] = Math.max(0, fx[k] - dt);
   const wd = fx.slow > 0 ? dt * T.slowFactor : dt; // Zeitlupe bremst alles ausser dem Schiff
   if (respawn) {
     respawn -= dt;
     if (respawn <= 0) { respawn = 0; if (lives <= 0) return gameOver(); ship = newShip(); }
   } else { readInput(dt); move(ship, dt); ship.shield -= dt; }
+  stepPort(dt, wd);
+  if (dive) return;
 
   for (const r of rings) stepPulse(r);
   if (iso) {
@@ -520,9 +1254,7 @@ function step(dt) {
       const d = delta(c, ship);
       if (d.d < T.gemPull) { c.vx += d.x / d.d * 900 * dt; c.vy += d.y / d.d * 900 * dt; }
       if (d.d < 24) {
-        c.t = 0; addScore(10);
-        if (gems < T.gemsForPulse && ++gems === T.gemsForPulse) { notes.push({ x: ship.x, y: ship.y - 34, text: 'Druckwelle bereit', t: 1.2 }); sound('sine', 520, 1040, .3, .14); }
-        else sound('sine', 700 + gems * 60, 900 + gems * 60, .1, .09);
+        c.t = 0; takeGem(ship.x, ship.y);
       }
     }
     move(c, dt);
@@ -573,7 +1305,7 @@ function step(dt) {
 function effects(dt) {
   clock += dt;
   for (const b of bits) { b.x += b.vx * dt; b.y += b.vy * dt; b.t -= dt; }
-  for (const r of rings) r.t += dt / T.pulseTime;
+  if (!dive) for (const r of rings) r.t += dt / T.pulseTime; // Druckwelle im All wartet auf die Rückkehr
   for (const n of notes) { n.t -= dt; if (!n.big && !n.fixed) n.y -= 28 * dt; }
   bits = bits.filter(b => b.t > 0); rings = rings.filter(r => r.t < 1); notes = notes.filter(n => n.t > 0);
   shake = Math.max(0, shake - dt * 26);
@@ -742,6 +1474,7 @@ const drawPickup = p => { if (p.t > 2.5 || p.t * 6 % 2 > .7) around(p, 26, () =>
   }); };
 const drawEnemyShot = s => { around(s, 10, () => { disc(0, 0, 8, '#a62f4d'); disc(0, 0, 6, '#ff5c7a'); disc(-1, -1, 2.8, '#fff1da'); }); };
 function drawFlat() {
+  drawPort();
   for (const r of rings) { g.strokeStyle = '#d8f25a'; g.globalAlpha = 1 - r.t; g.lineWidth = 16 * (1 - r.t) + 2; g.beginPath(); g.arc(r.x, r.y, ringRadius(r), 0, TAU); g.stroke(); g.globalAlpha = 1; }
   for (const c of crystals) drawCrystal(c);
   for (const k of rocks) around(k, k.r * 1.1, () => drawRock(k));
@@ -767,7 +1500,7 @@ function drawFlat() {
   });
   for (const s of enemyShots) drawEnemyShot(s);
   for (const s of shots) { g.strokeStyle = s.pierce ? '#d8f25a' : '#fff1da'; g.lineWidth = s.pierce ? 6 : 4; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - s.vx * .018, s.y - s.vy * .018); g.stroke(); }
-  if (ship && !respawn && mode !== 'menu' && mode !== 'over') around(ship, 28, drawShip);
+  if (ship && !respawn && mode !== 'menu' && mode !== 'over') around(ship, 28, () => { g.scale(landScale(), landScale()); drawShip(); });
   for (const b of bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(b.x, b.y, b.r, b.color); } g.globalAlpha = 1;
 }
 // Kamerafahrt: Zoom auf den Gegner, ohne den Rand des Bodens freizulegen
@@ -826,23 +1559,25 @@ function draw() {
 
   if (shake && !calm) g.translate(rnd(-shake, shake), rnd(-shake, shake));
   if (boss?.scene) sceneCamera();
-  if (iso) drawArena(sky); else drawFlat();
+  if (dive && dive.phase !== 'land' && dive.phase !== 'lift') { drawDive(); drawDiveHud(); }
+  else if (iso) drawArena(sky); else { if (dive) portCamera(); drawFlat(); }
+  if (dive) { drawIris(); g.setTransform(S, 0, 0, S, 0, 0); }
   if (boss?.scene) { drawSceneLight(); drawSceneOverlay(); g.setTransform(S, 0, 0, S, 0, 0); }
   g.textAlign = 'center'; g.fillStyle = '#fff1da';
-  for (const n of notes) { g.globalAlpha = Math.min(1, n.t * 2); const [x, y] = n.big || n.fixed ? [n.x, n.y] : P(n.x, n.y, 30); g.font = n.big ? Math.min(42, W / (n.text.length * .82)) + 'px Chango,sans-serif' : '600 19px Rubik,sans-serif'; g.fillText(n.text, x, y); } g.globalAlpha = 1;
+  for (const n of notes) { g.globalAlpha = Math.min(1, n.t * 2); const [x, y] = n.big || n.fixed ? [n.x, n.y] : P(n.x, n.y, 30); g.font = n.big ? Math.min(42, W / (n.text.length * .82)) + 'px Chango,sans-serif' : '600 19px Rubik,sans-serif'; if (dive) { g.lineJoin = 'round'; g.lineWidth = n.big ? 10 : 6; g.strokeStyle = '#1c0a12'; g.strokeText(n.text, x, y); } g.fillText(n.text, x, y); } g.globalAlpha = 1;
 
   // Laufende Extras mit Restzeit, in Bildschirmpixeln
   if (mode === 'play' || mode === 'pause') {
     const d = cv.width / (cv.clientWidth || 1); let y = iso && cv.clientHeight > 520 ? 128 : 92; y += safe.t;
     const fill = boss?.scene ? ease(part01(boss.scene.t, SCENE.roar + .2, SCENE.out)) : 1; // Lebensbalken füllt sich im Auftritt
     if (boss && !bossOver && fill > 0) {
-      const sum = k => boss.parts.reduce((n, p) => n + Math.max(0, p.dead ? 0 : p[k]), 0), max = boss.parts.reduce((n, p) => n + p.max, 0), flat = cv.clientHeight < 521 && W > H, w = flat ? Math.max(210, Math.min(420, cv.clientWidth - safe.l - safe.r - 520)) : Math.min(cv.clientWidth - 32, 420), x = flat ? 170 + safe.l : (cv.clientWidth - w) / 2, by = (flat ? 34 : 90) + safe.t;
+      const sum = k => boss.parts.reduce((n, p) => n + Math.max(0, p.dead ? 0 : p[k]), 0), max = boss.parts.reduce((n, p) => n + p.max, 0), flat = cv.clientHeight < 521 && W > H, w = flat ? bar.w : Math.min(cv.clientWidth - 32, 420), x = flat ? bar.x : (cv.clientWidth - w) / 2, by = (flat ? 34 : 90) + safe.t;
       const left = boss.parts.filter(p => !p.dead && p.type !== 'core').length;
       g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#0007'; g.fillRect(x, by, w, 8); g.fillStyle = '#ff5c7a'; g.fillRect(x, by, w * fill * sum('hp') / max, 8);
       g.fillStyle = '#fff1da'; g.font = '600 14px Rubik,sans-serif'; g.textAlign = 'left'; g.fillText(boss.name, x, by - 7); g.textAlign = 'right'; g.fillText(left ? `noch ${left} Segmente`.replace('1 Segmente', '1 Segment') : 'Kern offen', x + w, by - 7);
     }
     g.textAlign = 'left'; g.font = '600 14px Rubik,sans-serif';
-    for (const k in fx) if (fx[k] > 0 && !boss?.scene) {
+    for (const k in fx) if (fx[k] > 0 && !boss?.scene && !dive) {
       g.setTransform(d, 0, 0, d, (34 + safe.l) * d, y * d); badge(k, 15);
       g.strokeStyle = EXTRAS[k].color; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 18, -TAU / 4, -TAU / 4 + TAU * fx[k] / T.extraTime); g.stroke();
       g.fillStyle = '#fff1da'; g.fillText(EXTRAS[k].name, 26, 5); y += 44;
@@ -850,23 +1585,26 @@ function draw() {
   }
 
   // Schwebender Steuerknüppel in Bildschirmpixeln
-  if (stick.id !== null && mode === 'play' && !boss?.scene) {
+  if (stick.id !== null && mode === 'play' && !boss?.scene && !dive) {
     const d = cv.width / cv.clientWidth; g.setTransform(d, 0, 0, d, 0, 0);
     const l = Math.hypot(stick.dx, stick.dy) || 1, k = Math.min(1, 60 / l);
     g.strokeStyle = '#7fe3d6'; g.globalAlpha = .5; g.lineWidth = 2; g.beginPath(); g.arc(stick.x, stick.y, 60, 0, TAU); g.stroke();
     disc(stick.x + stick.dx * k, stick.y + stick.dy * k, 24, '#7fe3d6'); g.globalAlpha = 1;
   }
 }
-let shown = '';
+let shown = '', bar = { x: 170, w: 210 }; // Platz für den Balken im Querformat: zwischen Text und Knöpfen
 function hud() {
-  const full = gems >= T.gemsForPulse, now = [score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene].join();
+  const full = gems >= T.gemsForPulse, now = [score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth].join();
   if (now === shown) return;
   shown = now;
   $('score').textContent = score.toLocaleString('de-CH');
-  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
+  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? 'Schlucht' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
   $('pause').hidden = mode !== 'play';
-  $('pads').style.visibility = mode === 'play' && !boss?.scene ? '' : 'hidden';
+  $('full').hidden = !canFull || mode === 'play' && cv.clientWidth < 480; // sonst überdeckt der Knopf die Punkte
+  const text = document.createRange(); text.selectNodeContents($('info'));
+  bar.x = Math.max(170 + safe.l, text.getBoundingClientRect().right + 18); bar.w = Math.max(90, Math.min(420, ($('full').hidden ? $('mute') : $('full')).offsetLeft - 16 - bar.x));
+  $('pads').style.visibility = mode === 'play' && !boss?.scene && (!dive || flying()) ? '' : 'hidden'; $('pads').className = dive ? 'dive' : '';
 }
 
 // ---------- Ablauf ----------
@@ -874,10 +1612,11 @@ function menu(title, text, button) {
   $('title').textContent = title; $('text').textContent = text; $('go').textContent = button; $('menu').hidden = false; refreshMore();
 }
 function refreshMore() { $('more').hidden = mode === 'pause'; $('cont').hidden = reached < 2; $('cont').textContent = `Ab Level ${reached} starten`; }
-function release() { for (const k in keys) keys[k] = false; stick.id = null; stick.dx = stick.dy = 0; touchFire = false; }
-function pause() { if (mode !== 'play') return; mode = 'pause'; release(); menu('Pause', 'Die Felsen warten. Sie haben Zeit.', 'Weiter'); }
+function release() { for (const k in keys) keys[k] = false; stick.id = null; stick.dx = stick.dy = 0; touchFire = false; if (dive) dive.dragX = dive.dragY = 0; }
+function pause() { if (mode !== 'play') return; mode = 'pause'; release(); menu('Pause', dive ? 'Die Schlucht läuft nicht weg.' : 'Die Felsen warten. Sie haben Zeit.', 'Weiter'); }
 function gameOver(won) {
   mode = 'over'; release();
+  if (inCanyon()) return menu(won ? 'Geräumt' : 'Zerschellt', (won ? 'Übung bestanden. ' : 'Übung, zählt nicht für den Rekord. ') + (practice === 'keeper' ? 'Im Spiel wartet der Wächter am Ende der Schlucht.' : 'Im Spiel wartet in jedem Level ein Landeplatz.'), 'Spiel starten');
   if (practice) return menu(won ? 'Besiegt' : 'Zerlegt', won ? 'Übung bestanden. Im Ernstfall kommen vorher drei Runden.' : 'Übung, zählt nicht für den Rekord.', 'Spiel starten');
   const record = score > best;
   if (record) { best = score; try { localStorage.setItem('splitter-best', best); } catch {} }
@@ -891,15 +1630,16 @@ function go(from) {
 $('go').onclick = () => go();
 $('cont').onclick = () => go({ wave: (reached - 1) * T.roundsPerLevel + 1 });
 for (const b of document.querySelectorAll('[data-boss]')) b.onclick = () => go({ wave: b.dataset.boss * T.roundsPerLevel, boss: true, practice: true });
+for (const k of ['canyon', 'keeper']) $(k).onclick = () => go({ practice: k });
 $('pause').onclick = pause;
 // Vollbild nur anbieten, wo der Browser es für Seiten erlaubt
 const root = document.documentElement, enterFull = root.requestFullscreen || root.webkitRequestFullscreen;
-$('full').hidden = !(enterFull && (document.fullscreenEnabled || document.webkitFullscreenEnabled));
+let canFull = !!(enterFull && (document.fullscreenEnabled || document.webkitFullscreenEnabled));
 $('full').onclick = async () => {
   try {
     if (document.fullscreenElement || document.webkitFullscreenElement) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     else await enterFull.call(root);
-  } catch { $('full').hidden = true; }
+  } catch { canFull = false; shown = ''; }
   if (mode === 'play') cv.focus();
 };
 const muteLabel = () => $('mute').textContent = muted ? 'Ton aus' : 'Ton an';
@@ -923,10 +1663,18 @@ if (matchMedia('(pointer:coarse)').matches) $('pads').hidden = false;
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') $('pads').hidden = false; }, true);
 cv.addEventListener('pointerdown', e => {
   if (canSkip()) return endScene();
-  if (mode !== 'play' || stick.id !== null || e.clientX > innerWidth * .62) return;
+  if (mode !== 'play' || stick.id !== null || !dive && e.clientX > innerWidth * .62) return;
   stick.id = e.pointerId; stick.x = e.clientX; stick.y = e.clientY; stick.dx = stick.dy = 0;
 });
-addEventListener('pointermove', e => { if (e.pointerId === stick.id) { stick.dx = e.clientX - stick.x; stick.dy = e.clientY - stick.y; } });
+addEventListener('pointermove', e => {
+  if (stick.id === null && e.pointerType === 'touch' && e.target === cv && flying() && mode === 'play') { stick.id = e.pointerId; stick.x = e.clientX; stick.y = e.clientY; } // Finger lag schon vor der Landung auf
+  if (e.pointerId !== stick.id) return;
+  if (dive) { // in der Schlucht zählt die Fingerbewegung selbst, nicht der Abstand zum Startpunkt
+    const k = T.canyon.dragGain * W / cv.clientWidth / view().k;
+    if (flying()) { dive.dragX += (e.clientX - stick.x) * k; dive.dragY += (e.clientY - stick.y) * k; }
+    stick.x = e.clientX; stick.y = e.clientY; stick.dx = stick.dy = 0;
+  } else { stick.dx = e.clientX - stick.x; stick.dy = e.clientY - stick.y; }
+});
 let fireId = null;
 $('fire').addEventListener('pointerdown', e => { e.preventDefault(); fireId = e.pointerId; touchFire = true; });
 $('pulse').addEventListener('pointerdown', e => { e.preventDefault(); firePulse(); });
@@ -939,7 +1687,7 @@ document.addEventListener('touchmove', e => e.target.closest?.('#menu') || e.pre
 let last = 0;
 function frame(t) {
   requestAnimationFrame(frame); // zuerst planen: ein einzelner Fehler friert das Spiel nicht ein
-  const dt = Math.min(.033, (t - last) / 1000 || 0); last = t;
+  const dt = Math.min(.033, (t - last) / 1000 || 0); tune(t - last); last = t;
   if (mode === 'play') step(dt);
   else if (mode !== 'pause') for (const k of rocks) { move(k, dt); k.a += k.spin * dt; }
   if (mode !== 'pause') effects(dt);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Arcade-Weltraumspiel für Handy und Browser: Felsen zerlegen, Kettenreaktionen auslösen, Endgegner Segment für Segment besiegen.">
+<meta name="description" content="Arcade-Weltraumspiel für Handy und Browser: Felsen zerlegen, Kettenreaktionen auslösen, durch Schluchten fliegen, Endgegner Segment für Segment besiegen.">
 <title>Splitterfeld</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,10 +25,10 @@
   <div id="pads" hidden><button id="pulse">Zünden</button><button id="fire">Feuer</button></div>
   <div id="menu">
     <h1 id="title">Splitterfeld</h1>
-    <p id="text">Zerlege Felsen, sammle Kristalle für die Druckwelle und versteckte Extras. Nach drei Runden wartet ein Endgegner: erst alle Segmente, dann der Kern.</p>
+    <p id="text">Zerlege Felsen, sammle Kristalle für die Druckwelle und versteckte Extras. Lande auf markierten Asteroiden und räume ihre Schlucht. Nach drei Runden wartet ein Endgegner.</p>
     <button id="go">Starten</button>
-    <div id="more"><button id="cont" hidden></button><span>Endgegner üben</span><div><button data-boss="1" aria-label="Gliederwurm">1</button><button data-boss="2" aria-label="Ringfestung">2</button><button data-boss="3" aria-label="Krake">3</button></div></div>
-    <p id="keys">Handy: links ziehen zum Steuern, rechts feuern.<br>Tastatur: Pfeile oder WASD, Leertaste feuert, X zündet die Druckwelle, P pausiert.</p>
+    <div id="more"><button id="cont" hidden></button><span>Zum Üben: Endgegner, Schlucht, Wächter</span><div><button data-boss="1" aria-label="Gliederwurm">1</button><button data-boss="2" aria-label="Ringfestung">2</button><button data-boss="3" aria-label="Krake">3</button></div><div><button id="canyon">Schlucht</button><button id="keeper">Wächter</button></div></div>
+    <p id="keys">Handy: links ziehen zum Steuern, rechts feuern. Zum Landen über dem Landeplatz loslassen.<br>Tastatur: Pfeile oder WASD, Leertaste feuert, X zündet die Druckwelle, P pausiert.</p>
   </div>
 </div>
 <script src="game.js"></script>

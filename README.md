@@ -1,6 +1,6 @@
 # Splitterfeld
 
-Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln, mit der Druckwelle Kettenreaktionen auslösen. Nach je drei Runden wartet ein Endgegner aus einzeln zerstörbaren Segmenten.
+Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln, mit der Druckwelle Kettenreaktionen auslösen. In jedem Level kann das Schiff auf einem markierten Asteroiden landen und dessen Schlucht räumen. Dort gibt es sechs Waffen: Puls, Streuer, Laser, Raketen, Blitz und Abpraller. Am Ende wartet der Wächter: Sein Kern ist erst verwundbar, wenn alle sechs Segmente zerstört sind. Nach je drei Runden wartet ein Endgegner aus einzeln zerstörbaren Segmenten.
 
 ## Steuerung
 
@@ -9,7 +9,11 @@ Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln,
 | Steuern | links ziehen | Pfeile oder WASD |
 | Feuern | Knopf «Feuer» | Leertaste |
 | Druckwelle | Knopf «Zünden» | X |
+| Landen | über dem Landeplatz loslassen | über dem Landeplatz keinen Schub geben |
+| In der Schlucht | ziehen, Feuer läuft von selbst | Pfeile oder WASD in alle Richtungen, Leertaste |
 | Pause | Knopf «Pause» | P oder Esc |
+
+Endgegner, Schlucht und Wächter lassen sich im Menü einzeln üben. Übungen zählen nicht für den Rekord.
 
 ## Lokal starten
 
