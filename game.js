@@ -89,16 +89,29 @@ function resize() {
 const int = (v, min, max) => { const n = Math.floor(Number(v)); return n >= min ? Math.min(n, max) : min; };
 let ac = null, out = null, muted = false, best = 0;
 try { best = int(localStorage.getItem('splitter-best'), 0, 1e9); muted = localStorage.getItem('splitter-mute') === '1'; reached = int(localStorage.getItem('splitter-level'), 1, 999); } catch {}
+let born = 0, buzz = null;
 function sound(type, from, to, len, vol) {
   if (muted || !ac) return;
+  // Unterbrochener Ton (Anruf, Sperrbildschirm): wieder anstossen und nichts aufstauen, sonst knallt beim Aufwachen alles gleichzeitig los
+  // Nur direkt nach dem allerersten Start dürfen Töne warten, bis die Ausgabe läuft
+  if (ac.state !== 'running' && performance.now() - born > 300) return wakeAudio();
   const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime;
   o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
   v.gain.setValueAtTime(vol, t); v.gain.exponentialRampToValueAtTime(.001, t + len);
   o.connect(v).connect(out); o.start(); o.stop(t + len);
 }
+// Dauerton für den Laser: ein einziger Ton, der weich ein- und ausblendet. pitch 0 schaltet ihn ab
+function hum(pitch) {
+  if (!ac || !buzz && (!pitch || muted)) return;
+  if (!buzz) { const o = ac.createOscillator(), v = ac.createGain(); o.type = 'sawtooth'; v.gain.value = 0; o.connect(v).connect(out); o.start(); buzz = { o, v, level: 0, pitch: 0 }; }
+  const level = pitch && !muted ? .02 : 0, now = ac.currentTime;
+  if (pitch && pitch !== buzz.pitch) { buzz.pitch = pitch; buzz.o.frequency.setTargetAtTime(pitch, now, .02); }
+  if (level !== buzz.level) { buzz.level = level; buzz.v.gain.setTargetAtTime(level, now, .02); }
+}
 function wakeAudio() {
   try {
     if (!ac) {
+      born = performance.now();
       ac = new (window.AudioContext || window.webkitAudioContext)();
       out = ac.createDynamicsCompressor(); out.threshold.value = -18; out.ratio.value = 12; // begrenzt viele gleichzeitige Töne
       out.connect(ac.destination);
@@ -651,7 +664,7 @@ function fireLaser() {
   const p = dive.power, w = view(), wide = p; let end = dive.u + 36; const top = dive.cam + w.L; while (end < top && !solid(end, dive.v)) end += 12;
   dive.beam = { u: Math.min(end, top), wide };
   if (dive.cool > 0) return;
-  dive.cool = WEAPONS.laser.delay; if (Math.random() < .5) sound('sawtooth', 210 + p * 30, 190 + p * 30, .09, .025);
+  dive.cool = WEAPONS.laser.delay;
   if (end < top) puff(end, dive.v, '#7fe3d6', 1, 120);
   for (const o of targets()) if (o.u > dive.u && o.u - o.r < dive.beam.u && Math.abs(o.v - dive.v) < o.r + wide) { puff(o.u - o.r * .6, dive.v, '#d8fffa', 1, 130); o.burn = dive.t - (o.burnt ?? -9) < .16 ? Math.min(1, o.burn + .11) : 0; o.burnt = dive.t; strike(o, (6 + (18 + p * 6) * o.burn) * WEAPONS.laser.delay, true); }
 }
@@ -1010,6 +1023,11 @@ function drawDive() {
   if (!calm) { g.globalAlpha = .16; g.strokeStyle = '#fff1da'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 12; i++) { const q = w.L + 200, u = d.cam + q - (d.cam * (1.1 + hash(i, 61) * .8) + hash(i, 62) * q) % q - 100, v = hash(i, 63) * ACROSS; g.moveTo(u, v); g.lineTo(u + 46, v); } g.stroke(); } // Staub zeigt das Tempo
   g.globalAlpha = 1; g.restore();
 }
+// Zwei Texte über dem Balken. Rechts steht die längste Fassung, die neben dem linken noch Platz hat
+function barText(left, rights, x, w, y, used = g.measureText(left).width) {
+  g.textAlign = 'left'; g.fillText(left, x, y);
+  const text = rights.find(r => g.measureText(r).width <= w - used - 12); if (text) { g.textAlign = 'right'; g.fillText(text, x + w, y); }
+}
 // Anzeige oben: Hülle, Serie und Weg bis zum Wächter, in Bildschirmpixeln
 function drawDiveHud() {
   const d = cv.width / (cv.clientWidth || 1), cw = cv.clientWidth, flat = cv.clientHeight < 521 && W > H, shade = (flat ? 64 : 124) + safe.t; g.setTransform(d, 0, 0, d, 0, 0);
@@ -1019,9 +1037,10 @@ function drawDiveHud() {
   const sum = k => [b, ...b.segs].reduce((n, p) => n + Math.max(0, p[k]), 0), left = b ? segsLeft().length : 0;
   const full = b ? b.hp <= 0 ? 0 : sum('hp') / sum('max') : Math.min(1, dive.cam / T.canyon.length);
   g.fillStyle = '#0009'; g.fillRect(x, y, wd, 8); g.fillStyle = b ? '#ff5c7a' : rockTones()[8]; g.fillRect(x, y, wd * full, 8);
-  g.font = '600 14px Rubik,sans-serif'; g.fillStyle = '#fff1da'; g.textAlign = 'left'; g.fillText('Hülle', x, y - 7);
+  g.font = '600 14px Rubik,sans-serif'; g.fillStyle = '#fff1da'; 
   for (let i = 0; i < T.canyon.hull; i++) { const a = x + 44 + i * 19, on = i < dive.hull; shape([[a + 4, y - 18], [a + 17, y - 18], [a + 13, y - 7], [a, y - 7]], on ? dive.hull === 1 ? '#ff5c7a' : '#7fe3d6' : '#ffffff30'); }
-  g.textAlign = 'right'; g.fillStyle = '#fff1da'; g.fillText(`${WEAPONS[dive.weapon].name} ${dive.power}` + (b ? left ? ` · noch ${left} ${left === 1 ? 'Segment' : 'Segmente'}` : ' · Kern offen' : mult() > 1 ? ` · Serie ×${mult()}` : ''), x + wd, y - 7);
+  const gun = `${WEAPONS[dive.weapon].name} ${dive.power}`, state = b ? left ? `noch ${left} ${left === 1 ? 'Segment' : 'Segmente'}` : 'Kern offen' : mult() > 1 ? `Serie ×${mult()}` : '';
+  g.fillStyle = '#fff1da'; barText('Hülle', state ? [`${gun} · ${state}`, b ? state : gun, b && left ? `noch ${left}` : ''] : [gun], x, wd, y - 7, 44 + T.canyon.hull * 19);
 }
 // Landeplatz im All
 function drawPort() {
@@ -1606,7 +1625,7 @@ function draw() {
       const sum = k => boss.parts.reduce((n, p) => n + Math.max(0, p.dead ? 0 : p[k]), 0), max = boss.parts.reduce((n, p) => n + p.max, 0), flat = cv.clientHeight < 521 && W > H, w = flat ? bar.w : Math.min(cv.clientWidth - 32, 420), x = flat ? bar.x : (cv.clientWidth - w) / 2, by = (flat ? 34 : 90) + safe.t;
       const left = boss.parts.filter(p => !p.dead && p.type !== 'core').length;
       g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#0007'; g.fillRect(x, by, w, 8); g.fillStyle = '#ff5c7a'; g.fillRect(x, by, w * fill * sum('hp') / max, 8);
-      g.fillStyle = '#fff1da'; g.font = '600 14px Rubik,sans-serif'; g.textAlign = 'left'; g.fillText(boss.name, x, by - 7); g.textAlign = 'right'; g.fillText(left ? `noch ${left} Segmente`.replace('1 Segmente', '1 Segment') : 'Kern offen', x + w, by - 7);
+      g.fillStyle = '#fff1da'; g.font = '600 14px Rubik,sans-serif'; barText(boss.name, left ? [`noch ${left} ${left === 1 ? 'Segment' : 'Segmente'}`, `noch ${left}`] : ['Kern offen', 'offen'], x, w, by - 7);
     }
     g.textAlign = 'left'; g.font = '600 14px Rubik,sans-serif';
     for (const k in fx) if (fx[k] > 0 && !boss?.scene && !dive) {
@@ -1635,7 +1654,7 @@ function hud() {
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
   $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = wait ? 'wait' : '';
   $('pause').hidden = mode !== 'play';
-  $('full').hidden = !canFull || mode === 'play' && cv.clientWidth < 480; // sonst überdeckt der Knopf die Punkte
+  $('full').hidden = !canFull || mode === 'play' && cv.clientWidth < (H > W ? 480 : 740); // sonst überdeckt der Knopf die Punkte
   const text = document.createRange(); text.selectNodeContents($('info'));
   bar.x = Math.max(170 + safe.l, text.getBoundingClientRect().right + 18); bar.w = Math.max(90, Math.min(420, ($('full').hidden ? $('mute') : $('full')).offsetLeft - 16 - bar.x));
   $('pads').style.visibility = mode === 'play' && !boss?.scene && (!dive || flying()) ? '' : 'hidden'; $('pads').className = dive ? 'dive' : '';
@@ -1690,6 +1709,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyC' && !e.repeat) raiseGuard();
 });
 addEventListener('keyup', e => keys[e.code] = false);
+for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => { if (ac && !muted && ac.state !== 'running') wakeAudio(); }, true); // iOS weckt den Ton nur bei einer Berührung
 addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 document.addEventListener('contextmenu', e => e.preventDefault());
@@ -1724,8 +1744,9 @@ let last = 0;
 function frame(t) {
   requestAnimationFrame(frame); // zuerst planen: ein einzelner Fehler friert das Spiel nicht ein
   const dt = Math.min(.033, (t - last) / 1000 || 0); tune(t - last); last = t;
-  if (mode === 'play') step(dt);
+  if (mode === 'play') for (let i = 0, n = Math.max(1, Math.ceil(dt / .0175)); i < n; i++) if (mode === 'play') step(dt / n); // bei 30 Bildern je Sekunde zwei halbe Schritte, sonst überspringen Schüsse kleine Gegner
   else if (mode !== 'pause') for (const k of rocks) { move(k, dt); k.a += k.spin * dt; }
+  hum(mode === 'play' && dive?.beam && flying() ? 200 + dive.power * 30 : 0);
   if (mode !== 'pause') effects(dt);
   if (mode !== 'pause') stale = true;
   if (stale) draw();
