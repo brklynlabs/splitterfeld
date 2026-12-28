@@ -1644,20 +1644,28 @@ function draw() {
   }
 }
 let shown = '', bar = { x: 170, w: 210 }; // Platz für den Balken im Querformat: zwischen Text und Knöpfen
+// Fliegt das Schiff unter einen Knopf, treten alle Knöpfe zurück
+function shipUnderPads() {
+  if ($('pads').hidden || mode !== 'play' || dive || respawn || !ship) return false;
+  const k = cv.clientWidth / W, [x, y] = P(ship.x, ship.y);
+  return ['fire', 'pulse', 'guard'].some(id => { const e = $(id), r = e.offsetWidth / 2; return Math.hypot(x * k - e.offsetLeft - r, y * k - e.offsetTop - r) < r + 8; });
+}
 function hud() {
+  const near = shipUnderPads();
   const wait = guard > 0 ? guard : (1 - guardLoad) * T.guardCharge, load = Math.round((guard > 0 ? guard / T.guardTime : guardLoad) * 100);
-  const full = gems >= T.gemsForPulse, now = [load, Math.ceil(wait), guard > 0, score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth].join();
+  const full = gems >= T.gemsForPulse, now = [load, Math.ceil(wait), guard > 0, score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth, touchFire, near].join();
   if (now === shown) return;
   shown = now;
   $('score').textContent = score.toLocaleString('de-CH');
   $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? 'Schlucht' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
-  $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = wait ? 'wait' : '';
+  $('pulse').style.setProperty('--load', gems / T.gemsForPulse * 100 + '%'); $('pulse').className = full ? '' : 'wait'; $('fire').className = touchFire ? 'on' : '';
+  $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = guard > 0 ? 'on' : wait ? 'wait' : '';
   $('pause').hidden = mode !== 'play';
   $('full').hidden = !canFull || mode === 'play' && cv.clientWidth < (H > W ? 480 : 740); // sonst überdeckt der Knopf die Punkte
   const text = document.createRange(); text.selectNodeContents($('info'));
   bar.x = Math.max(170 + safe.l, text.getBoundingClientRect().right + 18); bar.w = Math.max(90, Math.min(420, ($('full').hidden ? $('mute') : $('full')).offsetLeft - 16 - bar.x));
-  $('pads').style.visibility = mode === 'play' && !boss?.scene && (!dive || flying()) ? '' : 'hidden'; $('pads').className = dive ? 'dive' : '';
+  $('pads').style.visibility = mode === 'play' && !boss?.scene && (!dive || flying()) ? '' : 'hidden'; $('pads').className = dive ? 'dive' : near ? 'near' : '';
 }
 
 // ---------- Ablauf ----------

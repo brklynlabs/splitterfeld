@@ -134,3 +134,24 @@ test('Einstellungen für die randlose App sind vorhanden', async ({ page }) => {
   const manifest = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../manifest.json'), 'utf8'));
   expect(manifest.display).toBe('fullscreen'); expect(manifest.background_color).toBe('#06282d');
 });
+
+test.describe('Knöpfe geben das Spielfeld frei', () => {
+  const dim = page => page.evaluate(() => getComputedStyle(document.getElementById('pads')).opacity);
+  for (const [name, setup] of [['hoch', { size: [393, 852], inset: { t: 59, b: 34 } }], ['quer', { size: [852, 393], inset: { l: 59, r: 59, b: 21 } }]]) for (const scene of ['Weltraum', 'Endgegner'])
+    test(`${name}, ${scene}: treten zurück, solange das Schiff darunter fliegt`, async ({ page }) => {
+      await open(page, setup); await page.evaluate(s => { scenes[s](); t.respawn = 0; }, scene);
+      const place = id => page.evaluate(id => { // Schiff auf dem Bildschirm unter den Knopf setzen; ohne Knopf in die linke Hälfte
+        const r = id ? document.getElementById(id).getBoundingClientRect() : { left: innerWidth * .3, width: 0, top: innerHeight / 2, height: 0 }, k = t.W / t.cv.clientWidth;
+        const x = (r.left + r.width / 2) * k - t.W / 2, y = (r.top + r.height / 2) * k - t.H / 2, m = t.iso ? [Math.SQRT1_2 * 1.2247, .7071 * 1.2247 * .5774] : null;
+        t.ship.x = t.W / 2 + (m ? (x / m[0] + y / m[1]) / 2 : x); t.ship.y = t.H / 2 + (m ? (y / m[1] - x / m[0]) / 2 : y); t.hud();
+      }, id);
+      for (const id of ['fire', 'pulse', 'guard']) { await place(id); await expect.poll(() => dim(page), id).toBe('0.4'); await place(null); await expect.poll(() => dim(page), 'frei').toBe('1'); }
+    });
+  test('Sichtbar klein, antippbar gross', async ({ page }) => {
+    await open(page); await page.evaluate(() => scenes.Weltraum());
+    for (const id of ['fire', 'pulse', 'guard']) {
+      const [touch, ring] = await page.evaluate(id => { const e = document.getElementById(id); return [e.offsetWidth, parseFloat(getComputedStyle(e, '::after').width)]; }, id);
+      expect(touch).toBeGreaterThanOrEqual(70); expect(ring).toBeLessThanOrEqual(touch - 20);
+    }
+  });
+});
