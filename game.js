@@ -22,7 +22,10 @@ const T = {
     shipSpeed: 360, dragSpeed: 1100, dragGain: 1.25, boltSpeed: 950, foeShot: 242, waveHits: 6,
     chainStep: 12, maxMult: 3, bossHits: 260, bossPoints: 2000, helpers: [6.5, 5], // Kern des Wächters; Nachschub alle … Sekunden, davor und nachdem der Kern offen liegt
     segments: { gun: { r: 27, hp: 60 }, plate: { r: 25, hp: 75 }, hatch: { r: 23, hp: 45 } }, segPoints: 200, cleanPoints: 1000,
-    foes: { swarm: { r: 14, hp: 2, points: 10 }, turret: { r: 22, hp: 5, points: 40 }, hunter: { r: 26, hp: 14, points: 60 }, drill: { r: 20, hp: 5, points: 50 }, mine: { r: 17, hp: 3, points: 30 } }
+    foes: { swarm: { r: 14, hp: 2, points: 10 }, turret: { r: 22, hp: 5, points: 40, wall: true }, hunter: { r: 26, hp: 14, points: 60, big: true }, drill: { r: 20, hp: 5, points: 50 }, mine: { r: 17, hp: 3, points: 30 },
+      shroom: { r: 22, hp: 5, points: 40, wall: true }, jelly: { r: 27, hp: 12, points: 60, big: true }, puff: { r: 19, hp: 3, points: 30 }, spore: { r: 9, hp: 1, points: 10, small: true },
+      lens: { r: 20, hp: 5, points: 50, wall: true }, prism: { r: 26, hp: 9, points: 70, big: true }, boulder: { r: 32, hp: 7, points: 30 }, chunk: { r: 17, hp: 2, points: 10, small: true },
+      snapper: { r: 19, hp: 5, points: 50, wall: true }, crawler: { r: 16, hp: 2, points: 20, small: true }, pod: { r: 17, hp: 3, points: 30 } }
   }
 };
 
@@ -43,7 +46,8 @@ const SKIES = [ // Farben je Level: Grund, Planet dunkel/mittel/hell, Ring, Ster
   ['#2a2212', '#43361a', '#584722', '#6a572b', '#7a6635', '#b3a06c']
 ];
 const $ = id => document.getElementById(id);
-const cv = $('c'), g = cv.getContext('2d'), TAU = Math.PI * 2;
+const cv = $('c'), TAU = Math.PI * 2;
+let g = cv.getContext('2d');
 const rnd = (a, b) => a + Math.random() * (b - a);
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let W = 800, H = 800, S = 1, stars = [];
@@ -181,12 +185,13 @@ function startWave() {
   notes.push({ x: W / 2, y: H * .3, text: `Level ${levelOf(wave)} · Runde ${(wave - 1) % T.roundsPerLevel + 1}`, t: 1.6, big: true });
 }
 function newGame(from) {
-  iso = false; setTilt(0); boss = null; bossOver = 0; dive = null; port = null; practice = ['canyon', 'keeper'].includes(from?.practice) ? from.practice : !!from?.practice;
+  iso = false; setTilt(0); if (!from?.practice) tour++;
+  boss = null; bossOver = 0; dive = null; port = null; practice = ['canyon', 'keeper'].includes(from?.practice) ? from.practice : !!from?.practice;
   score = int(from?.score, 0, 1e9); wave = int(from?.wave, 1, 2997) - 1; lives = int(from?.lives ?? T.lives, 1, 99);
   gems = int(from?.gems, 0, T.gemsForPulse); nextLife = (Math.floor(score / T.extraLife) + 1) * T.extraLife;
   rocks = []; shots = []; crystals = []; drones = []; gunners = []; enemyShots = []; pickups = []; fx = {}; bits = []; rings = []; notes = [];
   respawn = 0; pauseWave = 0; chain = 0; chainOn = false; guard = 0; guardLoad = 1; ship = newShip();
-  if (inCanyon()) { wave++; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
+  if (inCanyon()) { wave++; site = int(from.site ?? (practice === 'keeper' ? site + 1 : 0), 0, 99) % SITES.length; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
 }
 
 // ---------- Endgegner ----------
@@ -363,7 +368,7 @@ function stepBoss(dt) {
 // ---------- Schlucht: Landung auf einem Asteroiden ----------
 // Eigene Welt in Schluchtkoordinaten: u läuft in Flugrichtung, v quer dazu (0 bis 540).
 // Im Hochformat zeigt u nach oben, im Querformat nach rechts. Die Regeln bleiben gleich.
-const ACROSS = 540, KNOT = 46;
+const ACROSS = 540;
 // Waffen der Schlucht. delay: Sekunden zwischen zwei Salven. Stufe 1 bis 4 verstärkt jede auf ihre Art.
 const WEAPONS = {
   pulse: { name: 'Puls', color: '#d8f25a', delay: .22 },
@@ -373,19 +378,51 @@ const WEAPONS = {
   arc: { name: 'Blitz', color: '#8fc7ff', delay: .5 },            // braucht ein Ziel in der Schusslinie, springt dann weiter
   bounce: { name: 'Abpraller', color: '#fff1da', delay: .38 }       // schwere Sägeblätter, prallen von den Wänden ab
 };
-const ROCKS = [ // Farben je Level: Grund, Sims tief/hoch, Wand im Schatten/Licht, Fels, Fels oben, Krater, Ader
-  ['#1c0a12', '#331420', '#4c1f28', '#5f2a28', '#a04a3a', '#d9744a', '#ee9a68', '#b85a40', '#d8f25a'],
-  ['#100c24', '#1f1740', '#30245c', '#3d2f70', '#6b4fa0', '#9a78cf', '#b99ae6', '#7d5db4', '#7fe3d6'],
-  ['#07171d', '#10303a', '#1a4552', '#23586a', '#2f7f8c', '#4ea6aa', '#7cccc7', '#398a92', '#ffb066'],
-  ['#161205', '#2b240d', '#433818', '#5a4a1f', '#8a7230', '#c2a04a', '#dcc06e', '#a08238', '#7fe3d6']
-];
 const inCanyon = () => practice === 'canyon' || practice === 'keeper'; // Übungsflug, auf Wunsch direkt zum Wächter
 let port = null, dive = null; // Landeplatz im All und laufender Schluchtflug
-const rockTones = () => ROCKS[(levelOf(Math.max(1, wave)) - 1) % ROCKS.length];
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const hash = (i, s) => { const x = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return x - Math.floor(x); };
 
+// ---------- Die vier Schluchten ----------
+// Jede hat eigenes Gelände, eigene Farben, Pflanzen und Gegner. bend: Verlauf der Mitte, half: halbe Breite (s = Zufallswert des Flugs),
+// knot: Länge einer Felskante, jag: Zacken, pool: [ab welchem Anteil der Strecke, Gegner], wall: Gegner an der Wand, gap: Abstand dazwischen.
+// rock: Grund, Sims tief/hoch, Wand im Schatten/Licht, Fels, Fels oben, Krater, Ader
+const tri = x => Math.asin(Math.sin(x)) * 2 / Math.PI, chamber = (u, s) => ease(.5 - .5 * Math.cos(u / 1150 * TAU + s));
+const SITES = [
+  { // zackig, zwei lange Felsinseln, Steinbögen
+    name: 'Dornenkluft', knot: 52, jag: 19, flat: .8, dust: '#fff1da', foe: '#ff5c7a',
+    rock: ['#1c0a12', '#331420', '#4c1f28', '#5f2a28', '#a04a3a', '#d9744a', '#ee9a68', '#b85a40', '#d8f25a'],
+    bend: (u, s) => 62 * tri(u / 430 + s) + 20 * tri(u / 170 + s * 2), half: (u, s) => 190 + 20 * tri(u / 300 + s * 3),
+    isles: C => [.36, .72].map(k => ({ u: C.length * k + rnd(-200, 200), len: 640, w: 46, off: 0, lead: 260, room: 42 })),
+    wall: 'turret', gap: [300, 460], help: ['drill', 'mines'], pool: [[0, 'swarm'], [0, 'swarm'], [.08, 'hunter'], [.08, 'mines'], [.22, 'drill'], [.22, 'hunter'], [.22, 'pincer'], [.5, 'pincer'], [.5, 'drill']]
+  },
+  { // runde Kammern mit Säulen, dazwischen Engstellen
+    name: 'Pilzgrotte', knot: 23, jag: 5, flat: 0, dust: '#5ff0d0', foe: '#ff8f4d',
+    rock: ['#0d0820', '#1c1238', '#2e1d55', '#3b2468', '#6d3f9c', '#8f5cc4', '#b184e0', '#7449a6', '#5ff0d0'],
+    bend: (u, s) => 74 * Math.sin(u / 480 + s * 2) * (1 - chamber(u, s)), half: (u, s) => 150 + 94 * chamber(u, s),
+    isles: (C, s) => { const list = []; for (let k = 0; k < 90; k++) { const u = 1150 * (k + .5 - s / TAU); if (u > 1300 && u < C.length - 300) list.push({ u: u - 125, len: 250, w: 54, off: 0, lead: 110, room: 0, form: 'rund' }); } return list; },
+    wall: 'shroom', gap: [340, 520], help: ['puff', 'puff'], pool: [[0, 'swarm'], [0, 'swarm'], [.06, 'puff'], [.12, 'jelly'], [.3, 'puff'], [.3, 'jelly'], [.5, 'swarm'], [.5, 'jelly']]
+  },
+  { // lange Geraden mit scharfen Knicken, versetzte Eispfeiler
+    name: 'Frostspalte', knot: 92, jag: 24, flat: 0, dust: '#e9fbff', foe: '#c58bff',
+    rock: ['#061426', '#0d2743', '#1a4468', '#2b6390', '#6fb4d6', '#a6d6ea', '#d3eff7', '#7fbbd8', '#9a8cff'],
+    bend: (u, s) => 78 * tri(u / 520 + s), half: (u, s) => 188 + (hash(Math.floor(u / 736), 9 + Math.floor(s)) < .5 ? -16 : 16),
+    isles: C => { const list = []; for (let u = 1500 + rnd(0, 300), q = 1; u < C.length - 300; u += rnd(800, 1050)) { list.push({ u, len: 210, w: 38, off: q * rnd(34, 58), lead: 130, room: 26, form: 'spitz' }); q = -q; } return list; },
+    wall: 'lens', gap: [430, 640], help: ['boulder', 'boulder'], pool: [[0, 'swarm'], [0, 'swarm'], [.05, 'boulder'], [.1, 'prism'], [.1, 'prism'], [.3, 'boulder'], [.3, 'prism'], [.5, 'boulder']]
+  },
+  { // enge Schlangenlinie, Bauminseln, umgestürzte Stämme
+    name: 'Lianental', knot: 30, jag: 9, flat: .7, dust: '#ffe98a', foe: '#ffd84a',
+    rock: ['#07150f', '#10281a', '#1c3f25', '#33301c', '#6a6230', '#5f8a3a', '#84ad4c', '#4a7030', '#ffd75e'],
+    bend: (u, s) => 80 * Math.sin(u / 172 + s) + 12 * Math.sin(u / 61 + s * 2), half: (u, s) => 192 + 16 * Math.sin(u / 260 + s * 3),
+    isles: C => [.27, .53, .8].map((k, i) => ({ u: C.length * k + rnd(-150, 150), len: 460, w: 42, off: i % 2 ? 22 : -22, lead: 200, room: 40 })),
+    wall: 'snapper', gap: [420, 600], help: ['pods', 'swarm'], pool: [[0, 'swarm'], [0, 'swarm'], [.06, 'pods'], [.12, 'crawler'], [.3, 'pods'], [.3, 'crawler'], [.5, 'swarm'], [.5, 'crawler']]
+  }
+];
+let site = 0, tour = Math.floor(Math.random() * SITES.length); // aktuelle Schlucht; jedes neue Spiel beginnt mit der nächsten
+const here = () => SITES[site], rockTones = () => here().rock;
+
 function makePort() {
+  site = (tour + levelOf(wave) - 1) % SITES.length;
   let p, n = 0; do p = { x: rnd(W * .18, W * .82), y: rnd(H * .22, H * .78) }; while (delta(p, ship).d < 200 && ++n < 60);
   const a = rnd(0, TAU);
   port = {
@@ -407,19 +444,18 @@ function stepPort(dt, wd) {
 }
 
 function startDive() {
-  const C = T.canyon, lvl = levelOf(wave), events = [], isles = [];
+  const C = T.canyon, lvl = levelOf(wave), events = [], P = here(), seed = rnd(0, 500), isles = P.isles(C, seed);
   release(); enemyShots = []; shots = []; notes = [];
-  for (const k of [.36, .72]) isles.push({ u: C.length * k + rnd(-200, 200), len: 640, w: 46 });
   let n = 0;
-  for (let at = 60; at < C.length - 500; at += rnd(250, 335) * Math.max(.65, 1.03 - lvl * .03)) {
-    const p = at / C.length, pool = ['swarm', 'swarm']; if (p > .08) pool.push('hunter', 'mines'); if (p > .22) pool.push('drill', 'hunter', 'pincer'); if (p > .5) pool.push('pincer', 'drill');
+  for (let at = 60; at < C.length - 500; at += rnd(235, 315) * Math.max(.65, 1.03 - lvl * .03)) {
+    const p = at / C.length, pool = P.pool.filter(e => p >= e[0]).map(e => e[1]);
     events.push({ at, kind: n++ ? pool[Math.floor(Math.random() * pool.length)] : 'swarm' });
   }
-  for (let u = 1900, side = 1; u < C.length + 300; u += rnd(300, 460)) if (!isles.some(i => u > i.u - 60 && u < i.u + i.len + 60)) { events.push({ at: u - 2000, kind: 'turret', u, side }); side = Math.random() < .7 ? -side : side; }
-  for (const i of isles) events.push({ at: i.u - 2000, kind: 'turret', u: i.u + 64, side: 0 });
+  for (let u = 1900, side = 1; u < C.length + 300; u += rnd(...P.gap)) if (!isles.some(i => u > i.u - 60 && u < i.u + i.len + 60)) { events.push({ at: u - 2000, kind: 'wall', u, side }); side = Math.random() < .7 ? -side : side; }
+  for (const i of isles) if (i.len > 220) events.push({ at: i.u - 2000, kind: 'wall', u: i.u + (i.len > 300 ? 64 : i.len / 2), side: 0 });
   events.sort((a, b) => a.at - b.at);
   dive = {
-    phase: practice ? 'in' : 'land', t: 0, seed: rnd(0, 500), lvl, grow: 1 + (Math.min(lvl, 10) - 1) * C.growth, cam: 0, speed: C.speed + Math.min(lvl, 10) * C.speedUp,
+    phase: practice ? 'in' : 'land', t: 0, seed, lvl, grow: 1 + (Math.min(lvl, 10) - 1) * C.growth, cam: 0, speed: C.speed + Math.min(lvl, 10) * C.speedUp,
     events, isles, foes: [], bolts: [], shots: [], drops: [], bits: [], blasts: [], swarms: {}, boss: null, clean: true, dragX: 0, dragY: 0,
     hull: C.hull, weapon: 'pulse', power: 1, bag: [], arcs: [], beam: null, muzzle: 0, inv: 0, heat: 0, chain: 0, cool: 0, u: 0, v: ACROSS / 2, du: 0, dv: 0, roll: 0
   };
@@ -433,7 +469,7 @@ function startDive() {
 }
 function enterCanyon() {
   dive.phase = 'in'; dive.t = 0;
-  notes.push({ x: W / 2, y: H * .34, text: practice === 'keeper' ? 'Wächter' : 'Schlucht', t: practice === 'keeper' ? 1.2 : 1.9, big: true }, { x: W / 2, y: H * .34 + 34, text: $('pads').hidden ? 'Pfeile fliegen, Leertaste feuert' : 'Ziehen zum Fliegen, Feuer läuft von selbst', t: practice === 'keeper' ? 1.2 : 2.6, fixed: true });
+  notes.push({ x: W / 2, y: H * .34, text: practice === 'keeper' ? 'Wächter' : here().name, t: practice === 'keeper' ? 1.2 : 1.9, big: true }, { x: W / 2, y: H * .34 + 34, text: $('pads').hidden ? 'Pfeile fliegen, Leertaste feuert' : 'Ziehen zum Fliegen, Feuer läuft von selbst', t: practice === 'keeper' ? 1.2 : 2.6, fixed: true });
 }
 const flying = () => dive && (dive.phase === 'in' || dive.phase === 'run' || dive.phase === 'boss');
 
@@ -441,19 +477,21 @@ const flying = () => dive && (dive.phase === 'in' || dive.phase === 'run' || div
 const smooth = (x, a, b) => ease(part01(x, a, b));
 const arena = u => smooth(u, T.canyon.length + 350, T.canyon.length + 900); // Kessel des Wächters
 const isleAt = u => dive.isles.find(i => u > i.u && u < i.u + i.len);
-const isleBump = u => { let k = 0; for (const i of dive.isles) k = Math.max(k, smooth(u, i.u - 260, i.u + 60) * (1 - smooth(u, i.u + i.len - 60, i.u + i.len + 260))); return k; };
-const mid = u => { const s = dive.seed, open = Math.max(arena(u), isleBump(u) * .8, 1 - smooth(u, 200, 900)); return ACROSS / 2 + (68 * Math.sin(u / 520 + s) + 34 * Math.sin(u / 243 + s * 2)) * (1 - open); };
-const half = u => 152 + 24 * Math.sin(u / 390 + dive.seed * 3) + (218 - 152) * Math.max(arena(u), isleBump(u));
-const rim = (i, side, inset, salt, jag) => clamp(mid(i * KNOT) + side * (half(i * KNOT) - inset) + (hash(i * 2 + (side > 0 ? 1 : 0), salt + Math.floor(dive.seed)) - .5) * 2 * jag, 16 - (inset < 0 ? 200 : 0), ACROSS - 16 + (inset < 0 ? 200 : 0));
-const wall = (u, side) => { const i = Math.floor(u / KNOT), f = u / KNOT - i; return rim(i, side, 0, 0, 15) * (1 - f) + rim(i + 1, side, 0, 0, 15) * f; };
-const isleKnot = (i, isle) => { const x = (i * 23 - isle.u) / isle.len; return x <= 0 || x >= 1 ? 0 : isle.w * Math.sin(x * Math.PI) ** .6 * (.86 + hash(i, 7) * .28); };
+const isleBump = (u, key) => { let k = 0; for (const i of dive.isles) if (u > i.u - i.lead && u < i.u + i.len + i.lead) k = Math.max(k, smooth(u, i.u - i.lead, i.u + 60) * (1 - smooth(u, i.u + i.len - 60, i.u + i.len + i.lead)) * (key ? i[key] : 1)); return k; };
+const mid = u => { const s = dive.seed, open = Math.max(arena(u), here().flat ? isleBump(u) * here().flat : 0, 1 - smooth(u, 200, 900)); return ACROSS / 2 + (open < 1 ? here().bend(u, s) * (1 - open) : 0); };
+const half = u => { const h = here().half(u, dive.seed) + isleBump(u, 'room'); return h + (232 - h) * arena(u); };
+const rim = (i, side, inset, salt, jag) => { const k = here().knot; return clamp(mid(i * k) + side * (half(i * k) - inset) + (hash(i * 2 + (side > 0 ? 1 : 0), salt + Math.floor(dive.seed)) - .5) * 2 * jag, 16 - (inset < 0 ? 200 : 0), ACROSS - 16 + (inset < 0 ? 200 : 0)); };
+const wall = (u, side) => { const { knot, jag } = here(), i = Math.floor(u / knot), f = u / knot - i; return rim(i, side, 0, 0, jag) * (1 - f) + rim(i + 1, side, 0, 0, jag) * f; };
+// Felsinseln: Mitte (off verschiebt sie zur Seite) und halbe Breite. form: rund, spitz oder länglich
+const isleMid = u => { const i = isleAt(u); return mid(u) + (i ? i.off : 0); };
+const isleKnot = (i, isle) => { const x = (i * 23 - isle.u) / isle.len; return x <= 0 || x >= 1 ? 0 : isle.w * (isle.form === 'rund' ? Math.sqrt(1 - (2 * x - 1) ** 2) : isle.form === 'spitz' ? 1 - Math.abs(2 * x - 1) ** 1.4 : Math.sin(x * Math.PI) ** .6 * (.86 + hash(i, 7) * .28)); };
 const isleHalf = u => { const isle = isleAt(u); if (!isle) return 0; const i = Math.floor(u / 23), f = u / 23 - i; return isleKnot(i, isle) * (1 - f) + isleKnot(i + 1, isle) * f; };
-const solid = (u, v, pad = 0) => { if (v < wall(u, -1) + pad || v > wall(u, 1) - pad) return true; const h = isleHalf(u); return h > 0 && Math.abs(v - mid(u)) < h + pad; };
+const solid = (u, v, pad = 0) => { if (v < wall(u, -1) + pad || v > wall(u, 1) - pad) return true; const h = isleHalf(u); return h > 0 && Math.abs(v - isleMid(u)) < h + pad; };
 // Gegner folgen einer Spur f (-1 bis 1) durch die Windungen und bleiben neben Felsinseln auf ihrer Seite
 function lane(e, u, f, pad = 34) {
-  const m = mid(u), lo = wall(u, -1) + pad, hi = wall(u, 1) - pad, h = isleHalf(u);
-  let v = clamp(m + f * (half(u) - pad), lo, hi);
-  if (isleBump(u) > .5) { e.lock ||= v < m ? -1 : 1; v = e.lock < 0 ? Math.min(v, m - h - pad * .8) : Math.max(v, m + h + pad * .8); } else e.lock = 0;
+  const lo = wall(u, -1) + pad, hi = wall(u, 1) - pad, near = dive.isles.find(i => u > i.u - i.lead && u < i.u + i.len + i.lead);
+  let v = clamp(mid(u) + f * (half(u) - pad), lo, hi);
+  if (near && isleBump(u) > .5) { const m = mid(u) + near.off, h = isleHalf(u); e.lock ||= v < m ? -1 : 1; v = e.lock < 0 ? Math.min(v, m - h - pad * .8) : Math.max(v, m + h + pad * .8); } else e.lock = 0;
   return clamp(v, lo, hi);
 }
 // Ansicht: k Massstab, L sichtbare Länge
@@ -480,23 +518,27 @@ function hurt() {
   for (const c of ['#fff1da', '#d9744a', '#ff5c7a', '#7fe3d6']) puff(dive.u, dive.v, c, 22, 340);
   sound('sawtooth', 140, 25, .9, .25);
 }
-function hitFoe(e, damage, quiet) {
+function hitFoe(e, damage, quiet, force) {
   if (e.dead) return;
+  if (e.kind === 'prism' && e.gape < .35 && !force) { if (e.ping <= 0) { e.ping = .16; sound('square', 1400, 900, .05, .04); } return; } // Panzer zu
   e.hp -= damage; if (e.flash < -.09) e.flash = .05;
   if (e.hp > 0) { if (!quiet) sound('square', 260, 160, .05, .035); return; }
   e.dead = true;
-  const F = T.canyon.foes[e.kind], before = mult(), n = F.points * before; dive.chain++;
+  const F = T.canyon.foes[e.kind], before = mult(), n = F.points * before, light = e.kind === 'swarm' || F.small; dive.chain++;
   addScore(n); say(e.u, e.v, '+' + n);
-  puff(e.u, e.v, '#ff5c7a', e.kind === 'swarm' ? 10 : 20, 240); puff(e.u, e.v, '#fff1da', 6, 160); blast(e.u, e.v, F.r * 2.2);
-  sound('square', e.kind === 'swarm' ? 520 : 320, 50, .28, .09); shake = Math.max(shake, e.kind === 'swarm' ? 2 : 6);
+  puff(e.u, e.v, here().foe, light ? 10 : 20, 240); puff(e.u, e.v, '#fff1da', 6, 160); blast(e.u, e.v, F.r * 2.2);
+  sound('square', light ? 520 : 320, 50, .28, .09); shake = Math.max(shake, light ? 2 : 6);
   if (mult() > before) { const [x, y] = onScreen(dive.u + 70, dive.v); notes.push({ x: clamp(x, 80, W - 80), y, text: `Serie ×${mult()}`, t: 1.2 }); sound('sine', 500, 1000, .2, .1); }
   if (e.kind === 'swarm') { // Schwarm bis auf einen erledigt: Waffenmodul
     const s = dive.swarms[e.id]; if (++s.killed === s.size - 1) dropModule(e.u, e.v); else if (Math.random() < .25) dive.drops.push({ u: e.u, v: e.v, kind: 'gem', a: 0 });
-  } else if (e.kind === 'hunter' && Math.random() < .5) dropModule(e.u, e.v);
-  else if (e.kind !== 'mine') {
-    const repair = e.kind !== 'turret' && dive.hull < T.canyon.hull && Math.random() < .22;
+  } else if (e.kind === 'crawler') { const s = dive.swarms[e.id]; if (++s.killed === s.size) dropModule(e.u, e.v); else if (Math.random() < .25) dive.drops.push({ u: e.u, v: e.v, kind: 'gem', a: 0 }); }
+  else if (F.big && Math.random() < .5) dropModule(e.u, e.v);
+  else if (!F.small && e.kind !== 'mine' && e.kind !== 'pod' && e.kind !== 'puff') {
+    const repair = !F.wall && dive.hull < T.canyon.hull && Math.random() < .22;
     dive.drops.push({ u: e.u, v: e.v, kind: repair ? 'hull' : 'gem', a: 0 });
   }
+  if (e.kind === 'puff') burstPuff(e);
+  if (e.kind === 'boulder') for (const q of [-1, 1]) dive.foes.push({ kind: 'chunk', r: T.canyon.foes.chunk.r, hp: T.canyon.foes.chunk.hp, t: 0, a: 0, flash: -1, aim: 0, u: e.u, v: e.v + q * 14, vv: q * rnd(90, 140), q: e.q + 40, seed: q });
 }
 // Abwechselnd neue Waffe und Verstärkung. Der Beutel sorgt dafür, dass jede Waffe drankommt, bevor sich eine wiederholt.
 function dropModule(u, v) {
@@ -507,12 +549,28 @@ function dropModule(u, v) {
 }
 function spawn(o) {
   const F = T.canyon.foes, w = view(), top = dive.cam + w.L, make = (kind, x) => dive.foes.push({ kind, r: F[kind].r, hp: kind === 'swarm' ? F[kind].hp : Math.round(F[kind].hp * dive.grow), t: 0, a: Math.PI, flash: -1, aim: 0, v: ACROSS / 2, ...x });
-  if (o.kind === 'swarm' || o.kind === 'pincer') for (let side = 0, base = rnd(0, TAU), wide = o.kind === 'pincer' ? .9 : rnd(.65, .98); side < (o.kind === 'pincer' ? 2 : 1); side++) { // Zange: zwei gegenläufige Schwärme
+  const many = k => dive.foes.filter(e => e.kind === k && !e.dead).length;
+  if (o.kind === 'crawler' && many('crawler') || ['jelly', 'prism'].includes(o.kind) && many(o.kind) > 1) o = { kind: 'swarm' }; // davon nie zu viele zugleich
+  if (o.kind === 'swarm' && site) { // Falter, Eiskeil, Wespen
+    const id = Math.random(), size = [0, 6, 5, 5][site], fire = Math.floor(rnd(0, size)), f = rnd(-.6, .6); dive.swarms[id] = { size, killed: 0 };
+    for (let i = 0; i < size; i++) { const row = Math.ceil(i / 2); make('swarm', { id, i, way: site, u: top + 40, t: site === 1 ? -i * .22 : 0, s: w.L + 40 + (site === 2 ? row * 34 : i * 24), ph: rnd(0, TAU), f: site === 1 ? -.8 + 1.6 * ((i * 3) % size) / (size - 1) : f, side: row * (i % 2 ? 1 : -1), q: 0, fire: i === fire || (site === 2 || dive.lvl > 2) && i === (fire + 2) % size }); }
+  } else if (o.kind === 'swarm' || o.kind === 'pincer') for (let side = 0, base = rnd(0, TAU), wide = o.kind === 'pincer' ? .9 : rnd(.65, .98); side < (o.kind === 'pincer' ? 2 : 1); side++) { // Zange: zwei gegenläufige Schwärme
     const id = Math.random(), size = o.kind === 'pincer' ? 5 : 6, ph = base + side * Math.PI, fire = Math.floor(rnd(1, 4)); dive.swarms[id] = { size, killed: 0 };
     for (let i = 0; i < size; i++) make('swarm', { id, i, u: top + 40, t: -i * .24, ph, wide, fire: i === fire || dive.lvl > 2 && i === fire + 1 });
   }
+  if (o.kind === 'pods') { const gap = Math.floor(rnd(0, 4)), u = top + 60; let lead = true; for (let i = 0; i < 4; i++) if (i !== gap) { make('pod', { u, v: lane({}, u, -.85 + i * .57, 26), fuse: 0, lead }); lead = false; } } // an einer Ranke quer durch die Schlucht
+  if (o.kind === 'puff') for (let i = 0, f = rnd(-.8, .2); i < 2; i++) make('puff', { u: top + 40, s: w.L + 40 + i * 90, f: f + i * .7, ph: rnd(0, TAU), fuse: 0 });
+  if (o.kind === 'jelly') make('jelly', { u: top + 60, s: w.L + 60, ph: rnd(0, TAU), cool: rnd(.3, .9) });
+  if (o.kind === 'prism') make('prism', { u: top + 60, s: w.L + 60, goal: rnd(.66, .8), ph: rnd(0, TAU), cool: rnd(.6, 1.1), open: 0, gape: 0, ping: 0 });
+  if (o.kind === 'boulder') for (const q of Math.random() < .3 ? [-1, 1] : [-1, 0, 1]) { const u = top + 50 + (q + 1) * 60; make('boulder', { u, s: u - dive.cam, v: mid(u) + q * 70, vv: rnd(80, 140) * (Math.random() < .5 ? -1 : 1), q: rnd(95, 150), seed: rnd(0, 99) }); }
+  if (o.kind === 'crawler') { const id = Math.random(), ph = rnd(0, TAU); dive.swarms[id] = { size: 8, killed: 0 }; for (let i = 0; i < 8; i++) make('crawler', { id, i, u: top + 40, p: 0, ph, cool: 1.2 }); }
+  if (o.kind === 'wall') { // sitzt am Fels, side 0 auf einer Felsinsel
+    const kind = here().wall, u = o.u, m = o.side ? 0 : isleMid(u), q = o.side || (Math.random() < .5 ? -1 : 1), edge = o.side ? wall(u, q) - q * 6 : m, x = { u, side: o.side, v: edge, cool: rnd(.6, 1.6) };
+    if (kind === 'lens') { const way = o.side ? -q : q; let end = edge + way * 24; while (!solid(u, end) && end > 0 && end < ACROSS) end += way * 6; x.end = end; x.beam = 0; }
+    if (kind === 'snapper') { const way = o.side ? q : -q; Object.assign(x, { bu: u, bv: o.side ? wall(u, q) : m - way * isleHalf(u), side: way, k: 0 }); x.v = x.bv - way * 26; }
+    make(kind, x);
+  }
   if (o.kind === 'mines') { const gap = Math.floor(rnd(0, 4)); for (let i = 0; i < 4; i++) if (i !== gap) { const u = top + 50 + rnd(0, 60), e = {}; make('mine', { u, v: lane(e, u, -.85 + i * .57, 24), fuse: 0 }); } } // Sperre mit einer Lücke
-  if (o.kind === 'turret') make('turret', { u: o.u, side: o.side, v: o.side ? wall(o.u, o.side) - o.side * 6 : mid(o.u), cool: rnd(.6, 1.6) });
   if (o.kind === 'hunter' && dive.foes.filter(e => e.kind === 'hunter').length < 2) make('hunter', { u: top + 60, s: w.L + 60, goal: rnd(.66, .8), ph: rnd(0, TAU), cool: rnd(.9, 1.5), burst: 0 });
   if (o.kind === 'drill') make('drill', { u: top + 30, s: w.L + 30, f: null, dash: 0 });
 }
@@ -521,10 +579,11 @@ function stepFoe(e, dt, w) {
   const aimAt = () => Math.atan2(dive.v - e.v, dive.u - e.u), glide = (v, q) => e.v += clamp(v - e.v, -q * dt, q * dt);
   if (e.kind === 'swarm') {
     if (e.t < 0) { e.u = dive.cam + w.L + 40; return; }
+    if (e.way) stepPack(e, dt, w, glide); else {
     e.u = dive.cam + w.L + 40 - e.t * 235; const old = e.v, v = lane(e, e.u, clamp(Math.sin(e.t * 1.35 + e.ph) * 3.2, -1, 1) * e.wide, 24);
     if (!e.seen) { e.seen = true; e.v = v; } else glide(v, 480);
-    e.a = Math.PI - clamp((e.v - old) / Math.max(dt, .001) / 420, -.7, .7);
-    if (e.fire && e.t > 1.3) { e.fire = false; foeShot(e.u, e.v, aimAt()); }
+    e.a = Math.PI - clamp((e.v - old) / Math.max(dt, .001) / 420, -.7, .7); }
+    if (e.fire && e.t > (e.way > 1 ? 1.75 : 1.3)) { e.fire = false; foeShot(e.u, e.v, aimAt()); }
   }
   if (e.kind === 'turret') {
     const s = e.u - dive.cam; let turn = aimAt() - e.a; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -547,14 +606,94 @@ function stepFoe(e, dt, w) {
     if (!e.dash) {
       e.s += (w.L - 60 - e.s) * Math.min(1, dt * 4); e.u = dive.cam + e.s;
       if (e.t < .75) { e.f = clamp((dive.v - mid(dive.u)) / (half(dive.u) - 26), -1, 1); glide(lane(e, e.u, e.f, 26), 380); }
-      else { e.v = lane(e, e.u, e.f, 26); if (e.t > 1.35) { e.dash = 200; sound('sawtooth', 120, 700, .5, .1); } }
+      else { glide(lane(e, e.u, e.f, 26), 700); if (e.t > 1.35) { e.dash = 200; sound('sawtooth', 120, 700, .5, .1); } }
     } else { e.dash = Math.min(860, e.dash + 1500 * dt); e.u += (dive.speed - e.dash) * dt; glide(lane(e, e.u, e.f, 26), 700); if (Math.random() < .5) puff(e.u + 26, e.v, '#ee9a68', 1, 50); }
   }
   if (e.kind === 'mine') { // steht still, zündet in der Nähe des Schiffs und streut Splitter
     if (!e.fuse && Math.hypot(e.u - dive.u, e.v - dive.v) < 135) { e.fuse = .55; sound('square', 880, 880, .08, .05); }
     if (e.fuse && (e.fuse -= dt) <= 0) { e.dead = true; blast(e.u, e.v, 70); puff(e.u, e.v, '#ffb066', 14, 240); shake = Math.max(shake, 5); sound('triangle', 160, 35, .35, .16); for (let i = 0; i < 8; i++) foeShot(e.u, e.v, e.a + i / 8 * TAU, .75); }
   }
-  if (e.u < dive.cam - 60) e.dead = true;
+  stepNative(e, dt, w, glide, aimAt);
+  if (e.u < dive.cam - 60 && !e.bu) e.dead = true;
+}
+// ---------- Gegner der Pilzgrotte, der Frostspalte und des Lianentals ----------
+const seesShip = e => e.u < dive.cam + view().L - 20 && e.u > dive.u + 40;
+// Schwärme fliegen je Schlucht anders: 1 Falter flattern lose, 2 Eiskeil sammelt sich und stösst vor, 3 Wespen kreisen und stechen einzeln
+function stepPack(e, dt, w, glide) {
+  const old = e.v; let v;
+  if (e.way === 1) { e.s = w.L + 40 - e.t * 185 + Math.sin(e.t * 3.1 + e.ph) * 24; e.u = dive.cam + e.s; v = lane(e, e.u, clamp(e.f + Math.sin(e.t * 1.9 + e.ph) * .5, -1, 1), 24); }
+  if (e.way === 2) {
+    if (e.t < 1.7) e.f = clamp((dive.v - mid(dive.u)) / (half(dive.u) - 26), -.8, .8); else if (!e.go) { e.go = 1; if (!e.i) sound('sawtooth', 200, 620, .35, .07); }
+    e.q = e.t < .9 ? 330 : e.t < 1.7 ? Math.max(20, e.q - 700 * dt) : Math.min(640, e.q + 1100 * dt); e.s -= e.q * dt; e.u = dive.cam + e.s;
+    v = clamp(lane(e, e.u, e.f, 26) + e.side * 25, wall(e.u, -1) + 20, wall(e.u, 1) - 20);
+  }
+  if (e.way === 3) {
+    const wait = 1.5 + e.i * .42, a = e.t * 4.2 + e.i * TAU / 5;
+    if (e.t < wait) { const goal = w.L * .7 + Math.cos(a) * 46; e.s += clamp(goal - e.s, -520 * dt, 300 * dt); e.u = dive.cam + e.s; v = lane(e, e.u, e.f, 40) + Math.sin(a) * 46; }
+    else { if (!e.go) { e.go = 1; e.f = clamp((dive.v - mid(dive.u)) / (half(dive.u) - 24), -1, 1); e.q = -60; sound('sawtooth', 640, 420, .16, .04); } e.q = Math.min(560, e.q + 1300 * dt); e.s -= e.q * dt; e.u = dive.cam + e.s; v = lane(e, e.u, e.f, 22); }
+  }
+  if (!e.seen) { e.seen = true; e.v = v; } else glide(v, e.way === 1 ? 300 : 460);
+  e.a = Math.PI - clamp((e.v - old) / Math.max(dt, .001) / 420, -.7, .7);
+}
+const burstPuff = e => { for (let i = 0; i < 3; i++) dive.foes.push({ kind: 'spore', r: T.canyon.foes.spore.r, hp: 1, t: 0, a: Math.PI, flash: -1, aim: 0, u: e.u, v: e.v, kick: (i - 1) * 260 }); puff(e.u, e.v, '#ffc49a', 12, 200); };
+function stepNative(e, dt, w, glide, aimAt) {
+  if (e.kind === 'shroom') { // Pilzwerfer: schwillt an und wirft eine langsame Sporenwolke
+    if (!seesShip(e)) { e.aim = 0; return; }
+    if (e.aim > 0) { if ((e.aim -= dt) <= 0) { const a = aimAt(); for (let i = 0; i < 5; i++) foeShot(e.u, e.v, a + (i - 2) * .27, i % 2 ? .82 : .6); e.cool = rnd(1.7, 2.4) / (1 + Math.min(dive.lvl, 10) * .05); puff(e.u, e.v, '#ffc49a', 6, 120); sound('triangle', 260, 90, .2, .09); } }
+    else if ((e.cool -= dt) <= 0) e.aim = .6;
+  }
+  if (e.kind === 'jelly') { // Qualle: treibt heran und stösst Ringe aus, durch die man hindurch muss
+    e.s -= (e.s > w.L * .82 ? 270 : 78) * dt; e.u = dive.cam + e.s; glide(lane(e, e.u, Math.sin(e.t * .75 + e.ph) * .7, 44), e.t < .1 ? 9999 : 130);
+    if (e.aim > 0) { if ((e.aim -= dt) <= 0) { e.turn = (e.turn || 0) + 1; for (let i = 0; i < 9; i++) foeShot(e.u, e.v, (i + e.turn * .5) / 9 * TAU, .62); e.cool = 2; sound('sine', 420, 190, .3, .1); } }
+    else if (seesShip(e) && (e.cool -= dt) <= 0) e.aim = .5;
+  }
+  if (e.kind === 'puff') { // Blähspore: platzt beim Treffer oder in der Nähe des Schiffs in drei Sporen
+    e.s -= 88 * dt; e.u = dive.cam + e.s; glide(lane(e, e.u, clamp(e.f + Math.sin(e.t * 1.1 + e.ph) * .3, -1, 1), 30), e.t < .1 ? 9999 : 90);
+    if (!e.fuse && Math.hypot(e.u - dive.u, e.v - dive.v) < 130) { e.fuse = .5; sound('sine', 300, 700, .4, .06); }
+    if (e.fuse && (e.fuse -= dt) <= 0) { e.dead = true; blast(e.u, e.v, 50); burstPuff(e); sound('triangle', 300, 70, .25, .1); }
+  }
+  if (e.kind === 'spore') { // peilt das Schiff an, aber träge
+    e.u += (dive.speed - 60 - Math.min(150, e.t * 170)) * dt; if (e.t < .4) e.v += e.kick * (1 - e.t / .4) * dt; else glide(dive.v, 85);
+    const lo = wall(e.u, -1) + 10, hi = wall(e.u, 1) - 10; e.v = clamp(e.v, lo, hi); if (solid(e.u, e.v)) { e.dead = true; puff(e.u, e.v, '#ffc49a', 5, 90); }
+  }
+  if (e.kind === 'prism') { // Prisma: der Panzer hält alles ab, offen ist es nur zum Feuern
+    e.ping -= dt; const goal = e.t > 11 ? w.L + 90 : w.L * e.goal; e.s += clamp(goal - e.s, -300 * dt, 220 * dt); e.u = dive.cam + e.s;
+    const f = clamp((dive.v - mid(dive.u)) / (half(dive.u) - 40), -1, 1); glide(lane(e, e.u, clamp(f * .8 + Math.sin(e.t * 1.1 + e.ph) * .25, -1, 1), 40), e.t < .1 ? 9999 : e.open > 0 ? 45 : 170);
+    if (e.t > 11 && e.s > w.L + 70) e.dead = true;
+    if (e.open > 0) { e.open -= dt; if (e.shots && (e.next -= dt) <= 0) { e.shots--; e.next = .2; const a = Math.PI + clamp(Math.atan2(dive.v - e.v, e.u - dive.u), -.3, .3) * -1; for (const q of [-17, 17]) foeShot(e.u - 26, e.v + q, a, 1.5); if (e.shots % 2) for (const q of [-.42, .42]) foeShot(e.u - 26, e.v, Math.PI + q, 1.1); sound('square', 1100, 500, .09, .05); } if (e.open <= 0) e.cool = 1.4; }
+    else if (e.t < 10 && (e.cool -= dt) <= 0) { e.open = 1.9; e.shots = 4; e.next = .65; sound('triangle', 500, 900, .2, .06); }
+    e.gape += ((e.open > 0 ? 1 : 0) - e.gape) * Math.min(1, dt * 9);
+  }
+  if (e.kind === 'boulder' || e.kind === 'chunk') { // Eisbrocken: rollt von Wand zu Wand, zerbricht in zwei Stücke
+    const pad = e.r + 5; e.u += (dive.speed - e.q) * dt; e.s = e.u - dive.cam; e.a += e.vv * dt * .02; e.v += e.vv * dt;
+    const free = lane(e, e.u, clamp((e.v - mid(e.u)) / Math.max(1, half(e.u) - pad), -1, 1), pad); if (Math.abs(free - e.v) > .5) { if ((free - e.v) * e.vv < 0) { e.vv *= -1; if (e.r > 20 && e.s < w.L) { puff(e.u, e.v, '#d3eff7', 4, 110); sound('triangle', 130, 70, .1, .05); } } glide(free, 400); }
+  }
+  if (e.kind === 'lens') { // Frostlinse: Strahl quer durch die Schlucht, immer nur kurz
+    if (e.u > dive.cam + w.L - 20) return;
+    if (e.beam > 0) { if ((e.beam -= dt) <= 0) e.cool = 1.7; else if (flying() && Math.abs(dive.u - e.u) < 13 && (dive.v - e.v) * (dive.v - e.end) < 0) hurt(); }
+    else if (e.aim > 0) { if ((e.aim -= dt) <= 0) { e.beam = .8; if (seesShip(e)) sound('sawtooth', 900, 300, .4, .05); } }
+    else if ((e.cool -= dt) <= 0) e.aim = .8;
+  }
+  if (e.kind === 'snapper') { // Schnapper: lauert am Rand, reisst das Maul auf und stösst einmal zu
+    const ru = e.bu - 8 + Math.sin(e.t * 1.7) * 5, rv = e.bv + e.side * -26, d = Math.hypot(dive.u + 60 - e.bu, dive.v - e.bv);
+    if (e.k > 0) { e.k += dt; const p = e.k < .2 ? ease(e.k / .2) : e.k < .32 ? 1 : 1 - ease(part01(e.k, .32, 1)); e.u = ru + (e.tu - ru) * p; e.v = rv + (e.tv - rv) * p; if (e.k >= 1) { e.k = 0; e.cool = rnd(.7, 1.2); } }
+    else {
+      e.u = ru; e.v = rv; e.a = aimAt();
+      if (e.aim > 0) { if ((e.aim -= dt) <= 0) { const u = dive.u + dive.speed * .2, l = Math.hypot(u - ru, dive.v - rv) || 1, q = Math.min(205, l) / l; e.tu = ru + (u - ru) * q; e.tv = rv + (dive.v - rv) * q; e.a = Math.atan2(e.tv - rv, e.tu - ru); e.k = .001; sound('sawtooth', 150, 480, .16, .1); } }
+      else if ((e.cool -= dt) <= 0 && d < 265 && e.bu > dive.u - 60) { e.aim = .5; sound('square', 240, 330, .12, .04); }
+    }
+    if (e.bu < dive.cam - 60) e.dead = true;
+  }
+  if (e.kind === 'crawler') { // Raupe: windet sich durch die Schlucht und wird mit jedem verlorenen Glied schneller
+    const team = dive.foes.filter(o => o.id === e.id && !o.dead); e.head = !team.some(o => o.i < e.i);
+    e.p += (112 + (8 - team.length) * 13) * dt; const p = e.p - e.i * 21; e.s = w.L + 40 - p; e.u = dive.cam + e.s; const u0 = e.u, v0 = e.v;
+    glide(lane(e, e.u, clamp(Math.sin(p / 125 + e.ph) * 1.5, -1, 1) * .92, 24), p < 5 ? 9999 : 400);
+    e.a = Math.atan2(e.v - v0, -110 * dt); if (e.head && seesShip(e) && (e.cool -= dt) <= 0) { e.cool = 1.8; foeShot(e.u, e.v, aimAt(), .95); sound('square', 300, 170, .1, .05); }
+  }
+  if (e.kind === 'pod') { // Samenkapsel: springt in der Nähe des Schiffs auf und spuckt einen Fächer
+    if (!e.fuse && Math.hypot(e.u - dive.u, e.v - dive.v) < 150) { e.fuse = .55; sound('square', 620, 620, .08, .05); }
+    if (e.fuse && (e.fuse -= dt) <= 0) { e.dead = true; blast(e.u, e.v, 55); puff(e.u, e.v, '#ffd84a', 14, 220); sound('triangle', 220, 60, .3, .14); const a = aimAt(); for (let i = 0; i < 6; i++) foeShot(e.u, e.v, a + (i - 2.5) * .24, .95); }
+  }
 }
 // ---------- Wächter am Ende der Schlucht ----------
 // Sechs Segmente schützen den Kern: Geschütze feuern, Platten halten Schüsse ab, Brutkammern setzen Gegner aus.
@@ -575,7 +714,7 @@ function stepKeeper(dt, w) {
   // Nachschub: kleine Gegner fliegen während des ganzen Kampfs ein
   if ((b.help -= dt) <= 0) {
     b.help = T.canyon.helpers[open ? 1 : 0] * rnd(.85, 1.15) * Math.max(.6, 1 - dive.lvl * .04); b.helped = (b.helped || 0) + 1;
-    if (dive.foes.filter(e => !e.dead).length < 14) spawn({ kind: b.helped % 3 === 0 ? 'drill' : b.helped % 4 === 0 ? 'mines' : 'swarm' });
+    if (dive.foes.filter(e => !e.dead).length < 14) spawn({ kind: b.helped % 3 === 0 ? here().help[0] : b.helped % 4 === 0 ? here().help[1] : 'swarm' });
   }
   if (b.act && !ram) {
     if ((c.aim -= dt) > 0) return;
@@ -583,7 +722,13 @@ function stepKeeper(dt, w) {
       const n = c.n++, guns = segsLeft('gun');
       if (c.kind === 'fan') { c.next += .42; for (let i = 0; i < 9; i++) foeShot(b.u - 82, b.v, Math.PI + (i - 4 + (n % 2 ? .5 : 0)) * .19, .9); if (n >= (hard ? 3 : 2)) b.act = null; }
       if (c.kind === 'guns') { c.next += .24; for (const p of guns) foeShot(p.u + Math.cos(p.a) * 40, p.v + Math.sin(p.a) * 40, p.a, 1.15); if (n >= 3 || !guns.length) b.act = null; }
-      if (c.kind === 'spiral') { c.next += hard ? .07 : .085; for (const q of [-1, 1]) foeShot(b.u - 50, b.v, Math.PI + q * Math.sin(n * .23) * 1.15, .85); if (n >= 30) b.act = null; }
+      if (c.kind === 'spiral') { // jeder Wächter hat hier sein eigenes Muster
+        c.next += hard ? .07 : .085; if (n >= 30) b.act = null;
+        if (site === 0) for (const q of [-1, 1]) foeShot(b.u - 50, b.v, Math.PI + q * Math.sin(n * .23) * 1.15, .85);
+        if (site === 1 && n % 9 === 0) for (let i = 0; i < 18; i++) foeShot(b.u, b.v, (i + (n / 9 % 2) * .5) / 18 * TAU, .6); // Ringe, versetzt
+        if (site === 2 && n % 8 === 0) { const gap = Math.floor(rnd(0, 6)); for (let i = 0; i < 8; i++) if (i !== gap && i !== gap + 1) foeShot(b.u - 40, ACROSS / 2 + (i - 3.5) * 56, Math.PI, 1.05); } // Gitter mit einer Lücke
+        if (site === 3 && n % 2 === 0) for (const q of [-.16, 0, .16]) foeShot(b.u - 50, b.v, Math.PI + Math.sin(n * .2 + b.turn) * .95 + q, .95); // Peitsche
+      }
       if (c.kind === 'brood') { c.next += .3; for (const p of segsLeft('hatch')) hatch(p, w); if (n >= 2 || !segsLeft('hatch').length) b.act = null; }
       if (c.kind === 'guns' || n % 3 === 0) sound('sawtooth', 340, 120, .12, .06);
       if (!b.act) b.cool = hard ? .4 : open ? .55 : .8;
@@ -685,7 +830,7 @@ function stepBolts(dt, w) {
     }
     if (s.dead || !solid(s.u, s.v)) continue;
     if (s.bounces-- > 0) { s.damage *= .45; // prallt ab, weg von der getroffenen Wand oder Insel
-      const m = mid(s.u), h = isleHalf(s.u), lo = wall(s.u, -1), hi = wall(s.u, 1);
+      const m = isleMid(s.u), h = isleHalf(s.u), lo = wall(s.u, -1), hi = wall(s.u, 1);
       if (h > 0 && Math.abs(s.v - m) < h) { const q = s.v < m ? -1 : 1; s.vv = q * Math.max(120, Math.abs(s.vv)); s.v = m + q * (h + 3); }
       else if (s.v < lo) { s.vv = Math.max(120, Math.abs(s.vv)); s.v = lo + 3; } else { s.vv = -Math.max(120, Math.abs(s.vv)); s.v = hi - 3; }
       s.a = Math.atan2(s.vv, s.vu); puff(s.u, s.v, '#ffe45c', 3, 160); sound('triangle', 1500, 1100, .04, .03); continue;
@@ -710,7 +855,7 @@ function stepDiveShip(dt, w) {
   const R = 15, us = [dive.u - 14, dive.u, dive.u + 16], a = Math.max(...us.map(u => wall(u, -1))) + R, b = Math.min(...us.map(u => wall(u, 1))) - R;
   let touch = 0;
   if (dive.v < a) { dive.v = a; touch = -1; } else if (dive.v > b) { dive.v = b; touch = 1; }
-  const m = mid(dive.u), h = Math.max(...us.map(isleHalf));
+  const m = isleMid(us.find(isleAt) ?? dive.u), h = Math.max(...us.map(isleHalf));
   if (h > 0 && Math.abs(dive.v - m) < h + R) { touch = dive.v < m ? 1 : -1; dive.v = m - touch * (h + R); }
   if (touch) {
     w.tall ? dive.dragX = 0 : dive.dragY = 0;
@@ -767,12 +912,12 @@ function stepDive(dt) {
     if (r.wave) { // Druckwelle: räumt Schüsse ab und trifft jeden Gegner einmal
       r.u += d.speed * dt; const R = r.r * Math.sqrt(Math.min(1, r.t));
       for (const s of d.shots) if (near(s, r, R)) s.dead = true;
-      for (const e of d.foes) if (!e.dead && !(e.t < 0) && !r.hit.has(e) && near(e, r, R)) { r.hit.add(e); hitFoe(e, C.waveHits); }
+      for (const e of d.foes) if (!e.dead && !(e.t < 0) && !r.hit.has(e) && near(e, r, R)) { r.hit.add(e); hitFoe(e, C.waveHits, false, true); }
       if (d.phase === 'boss') for (const p of [...d.boss.segs, d.boss]) if (d.phase === 'boss' && p.hp > 0 && !r.hit.has(p) && near(p, r, R)) { r.hit.add(p); hitKeeper(p, C.waveHits * 2); }
     }
   }
   if (flying()) {
-    for (const e of d.foes) if (!e.dead && !(e.t < 0) && near(e, d, e.r + (guard > 0 ? 24 : 9))) { if (guard > 0) hitFoe(e, 9); else if (d.inv <= 0) { if (e.kind !== 'turret') hitFoe(e, 9); hurt(); } }
+    for (const e of d.foes) if (!e.dead && !(e.t < 0) && near(e, d, e.r + (guard > 0 ? 24 : 9))) { if (guard > 0) hitFoe(e, 9, false, true); else if (d.inv <= 0) { if (!C.foes[e.kind].wall) hitFoe(e, 9, false, true); hurt(); } }
     if (d.phase === 'boss' && [...d.boss.segs, d.boss].some(p => p.hp > 0 && near(p, d, p.r + 10))) hurt();
     for (const c of d.drops) {
       c.a += dt; const du = d.u - c.u, dv = d.v - c.v, l = Math.hypot(du, dv) || 1;
@@ -807,15 +952,15 @@ function leaveCanyon() {
 // ---------- Schlucht zeichnen ----------
 // Eine Felsschicht. depth: wie weit sie nach aussen reicht, bevor die nächste sie verdeckt (spart Füllfläche)
 function strata(w, inset, salt, jag, scale, top, shade, lit, drop, depth, shadow = true) {
-  const cu = dive.cam + w.L / 2, cv0 = ACROSS / 2, reach = w.L / 2 / scale + KNOT * 2, i0 = Math.floor((cu - reach) / KNOT), i1 = Math.ceil((cu + reach) / KNOT);
+  const cu = dive.cam + w.L / 2, cv0 = ACROSS / 2, K = here().knot, reach = w.L / 2 / scale + K * 2, i0 = Math.floor((cu - reach) / K), i1 = Math.ceil((cu + reach) / K);
   const X = u => cu + (u - cu) * scale, Y = v => cv0 + (v - cv0) * scale, sh = w.tall ? [-15, 12] : [12, 15];
   const sides = [-1, 1].map(side => {
-    const line = []; for (let i = i0; i <= i1; i++) line.push([X(i * KNOT), Y(rim(i, side, inset, salt, jag))]);
+    const line = []; for (let i = i0; i <= i1; i++) line.push([X(i * K), Y(rim(i, side, inset, salt, jag))]);
     return line;
   }), band = (line, side, depth) => [...line, ...line.map(([u, v]) => [u, v + side * depth]).reverse()];
   const isles = [];
   for (const isle of dive.isles) if (isle.u < cu + reach && isle.u + isle.len > cu - reach && inset >= 0) {
-    const a = [], b = []; for (let i = Math.floor(isle.u / 23); i <= Math.ceil((isle.u + isle.len) / 23); i++) { const h = isleKnot(i, isle), m = mid(i * 23), q = h ? h + inset * .7 : 0; a.push([X(i * 23), Y(m - q)]); b.unshift([X(i * 23), Y(m + q)]); }
+    const a = [], b = []; for (let i = Math.floor(isle.u / 23); i <= Math.ceil((isle.u + isle.len) / 23); i++) { const h = isleKnot(i, isle), m = mid(i * 23) + isle.off, q = h ? h + inset * .7 : 0; a.push([X(i * 23), Y(m - q)]); b.unshift([X(i * 23), Y(m + q)]); }
     isles.push([...a, ...b]);
   }
   const at = (pts, du, dv) => pts.map(([u, v]) => [u + du, v + dv]), bands = sides.map((line, i) => band(line, i ? 1 : -1, 46));
@@ -823,33 +968,138 @@ function strata(w, inset, salt, jag, scale, top, shade, lit, drop, depth, shadow
   shape(at(bands[0], 0, drop), shade); shape(at(bands[1], 0, -drop), lit); for (const p of isles) { shape(at(p, 0, drop), shade); shape(at(p, 0, -drop), lit); }
   sides.forEach((line, i) => shape(band(line, i ? 1 : -1, depth), top)); for (const p of isles) shape(p, top);
 }
+// ---------- Pflanzen ----------
+// Von oben gezeichnet, Licht von links oben. Jede wird einmal gemalt und danach als fertiges Bild gesetzt, das spart Rechenzeit.
+const PLANT = 48;
+function leaf(a, from, to, wide, light, dark, at = .45) {
+  const x = Math.cos(a), y = Math.sin(a), p = (l, w) => [x * l - y * w, y * l + x * w], m = from + (to - from) * at, lit = -y * -.6 + x * -.8 > 0;
+  shape([p(from, 0), p(m, wide), p(to, 0)], lit ? light : dark); shape([p(from, 0), p(m, -wide), p(to, 0)], lit ? dark : light);
+}
+const ring = (n, fn, turn = 0) => { for (let i = 0; i < n; i++) fn(i / n * TAU + turn, i); };
+const starry = (n, R, r, color, turn = 0) => shape(Array.from({ length: n * 2 }, (_, i) => { const a = i / n / 2 * TAU + turn, q = i % 2 ? r : R; return [Math.cos(a) * q, Math.sin(a) * q]; }), color);
+const twig = (points, wide, color) => { g.strokeStyle = color; g.lineWidth = wide; g.lineCap = g.lineJoin = 'round'; g.beginPath(); points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+const under = (x, y, r) => { g.globalAlpha = .3; disc(x + 5, y + 7, r, '#000'); g.globalAlpha = 1; };
+function toadstool(x, y, r, dark, mid, light, dots) {
+  under(x, y, r); disc(x, y, r, dark); disc(x - r * .06, y - r * .08, r * .9, mid); disc(x - r * .22, y - r * .26, r * .56, light);
+  ring(6, (a, i) => disc(x + Math.cos(a) * r * .62, y + Math.sin(a) * r * .62, r * (i % 2 ? .1 : .15), dots), r); disc(x - r * .1, y - r * .1, r * .17, dots);
+}
+const PLANTS = [
+  [ // Dornenkluft: Agave, Kugelkaktus, Säulenkakteen, Dornbusch
+    () => { under(0, 0, 30); ring(11, a => leaf(a, 0, 40, 6.5, '#7fae8c', '#3f6f5c')); ring(8, a => leaf(a, 0, 27, 6, '#a9cfa0', '#5b8d6e'), .3); ring(5, a => leaf(a, 0, 14, 4, '#d2e8b4', '#83b083'), .1); },
+    () => { under(0, 0, 27); disc(0, 0, 27, '#2f5a4a'); ring(12, a => leaf(a, 4, 28, 5.5, '#8dbb84', '#55886a', .6)); ring(12, a => twig([[Math.cos(a) * 25, Math.sin(a) * 25], [Math.cos(a) * 33, Math.sin(a) * 33]], 1.6, '#f3dfb4')); ring(7, a => leaf(a, 0, 12, 4, '#ff9ec0', '#e2558a')); disc(0, 0, 3.5, '#ffe45c'); },
+    () => { for (const [x, y, r] of [[13, 13, 14], [-15, 9, 16], [3, -12, 20]]) { under(x, y, r); disc(x, y, r, '#2f5a4a'); disc(x - 1, y - 1, r * .88, '#55886a'); g.save(); g.translate(x, y); ring(9, a => leaf(a, 2, r * .92, r * .15, '#a9cfa0', '#7aa87b')); g.restore(); disc(x, y, r * .2, '#f3dfb4'); } },
+    () => { ring(7, (a, i) => { const p = (l, b) => [Math.cos(a + b) * l, Math.sin(a + b) * l]; twig([[0, 0], p(16, .25), p(26, -.1), p(38, .16)], 3, '#4a2320'); twig([p(16, .25), p(27, .6)], 2.2, '#4a2320'); twig([p(26, -.1), p(34, -.42)], 2, '#7a4434'); disc(...p(27, .6), 4, '#a9b86a'); disc(...p(38, .16), 3.4, i % 2 ? '#d8f25a' : '#8a9c52'); disc(...p(20, -.2), 3.4, '#8a9c52'); }); }
+  ],
+  [ // Pilzgrotte: Leuchthut, Hexenring, Trichterling, Fühlerkoralle
+    () => { g.globalAlpha = .16; disc(0, 0, 46, '#5ff0d0'); g.globalAlpha = 1; toadstool(0, 0, 32, '#0f6f78', '#1fa7a4', '#5ff0d0', '#eafff6'); },
+    () => { for (const [x, y, r] of [[-20, -14, 13], [12, -21, 11], [24, 6, 14], [4, 24, 12], [-22, 14, 10], [0, 0, 9]]) toadstool(x, y, r, '#96255f', '#d9458c', '#ff8fbd', '#fff1da'); },
+    () => { under(0, 0, 30); starry(14, 34, 30, '#c9a2ff'); disc(0, 0, 29, '#9a6ad8'); ring(22, a => twig([[Math.cos(a) * 11, Math.sin(a) * 11], [Math.cos(a) * 28, Math.sin(a) * 28]], 1.8, '#6a3fa8')); disc(1, 2, 13, '#2a1450'); g.globalAlpha = .7; disc(1, 3, 6, '#5ff0d0'); g.globalAlpha = 1; },
+    () => { ring(9, (a, i) => { const l = 28 + i % 3 * 6, p = (q, b) => [Math.cos(a + b) * q, Math.sin(a + b) * q], tip = p(l, .5); twig([[0, 0], p(l * .5, .1), tip], 5, '#4d2b86'); twig([[0, 0], p(l * .5, .1), tip], 2.4, '#8f5cc4'); g.globalAlpha = .25; disc(...tip, 8, '#ff8fbd'); g.globalAlpha = 1; disc(...tip, 4, '#ffd0e2'); }); }
+  ],
+  [ // Frostspalte: Schneetanne, Eisfarn, Frostblume, Kristallbusch
+    () => { under(0, 0, 32); starry(11, 40, 27, '#1d5668'); starry(11, 33, 21, '#2f7f8c', .2); starry(10, 25, 15, '#5fb3b8', .1); starry(9, 17, 10, '#b9e8ec', .3); starry(7, 9, 5, '#ffffff'); },
+    () => { ring(6, a => { const p = (l, w) => [Math.cos(a) * l - Math.sin(a) * w, Math.sin(a) * l + Math.cos(a) * w]; for (const [w, c] of [[5, '#3a78a8'], [2.4, '#f2fdff']]) { twig([[0, 0], p(40, 0)], w, c); for (const l of [12, 21, 30]) for (const s of [-1, 1]) twig([p(l, 0), p(l + 9, s * (15 - l * .28))], w * .8, c); } }); disc(0, 0, 5, '#ffffff'); },
+    () => { under(0, 0, 24); ring(8, a => leaf(a, 2, 34, 9, '#d9ccff', '#8f7fe0', .6)); ring(8, a => leaf(a, 0, 20, 6, '#ffffff', '#c3b4ff', .6), TAU / 16); disc(0, 0, 6.5, '#3a2f8a'); disc(-1, -1, 3.5, '#ffd6f2'); },
+    () => { under(0, 2, 24); ring(9, (a, i) => leaf(a, 0, i % 2 ? 38 : 27, 7, '#e9fbff', '#5aa3cc', .7), .2); ring(5, a => leaf(a, 0, 19, 6, '#ffffff', '#8fcbe6', .7)); }
+  ],
+  [ // Lianental: Palme, Farn, Trichterblüte, Riesenblatt
+    () => { under(0, 0, 34); ring(9, (a, i) => { const l = i % 2 ? 45 : 39; for (let k = 0; k < 6; k++) for (const s of [-1, 1]) { const q = 10 + k * 5.6, x = Math.cos(a), y = Math.sin(a), w = s * (11 - k * 1.1); shape([[x * q, y * q], [x * (q + 9) - y * w, y * (q + 9) + x * w], [x * (q + 5), y * (q + 5)]], s * (x * -.8 + y * .6) > 0 ? '#9fce54' : '#3f7a34'); } twig([[0, 0], [Math.cos(a) * l, Math.sin(a) * l]], 2.2, '#d5e58a'); }); disc(0, 0, 6, '#7a5a2c'); for (const [x, y] of [[-4, 3], [4, 4], [1, -5]]) disc(x, y, 4, '#b5823c'); },
+    () => { under(0, 0, 28); ring(8, a => leaf(a, 0, 42, 8, '#7cc04a', '#2f6b35', .4)); ring(8, a => { for (const q of [13, 20, 27, 33]) twig([[Math.cos(a + .1) * q, Math.sin(a + .1) * q], [Math.cos(a) * (q + 4), Math.sin(a) * (q + 4)], [Math.cos(a - .1) * q, Math.sin(a - .1) * q]], 1.4, '#1f4d2a'); }); ring(6, a => leaf(a, 0, 19, 5, '#c3e86a', '#66a63e'), .4); },
+    () => { under(0, 0, 26); ring(9, a => leaf(a, 0, 38, 7, '#5aa845', '#24592f')); ring(8, a => leaf(a, 0, 24, 6.5, '#ff7fa8', '#d3336f'), .2); ring(6, a => leaf(a, 0, 13, 4.5, '#ffc2d4', '#ff7fa8')); disc(0, 0, 4, '#ffe45c'); },
+    () => { ring(5, (a, i) => { const l = 26, x = Math.cos(a) * l, y = Math.sin(a) * l, r = i % 2 ? 17 : 20; under(x * .9, y * .9, r); disc(x, y, r, '#2f6b35'); disc(x - 2, y - 2, r * .86, i % 2 ? '#4f9440' : '#66a63e'); twig([[x * .3, y * .3], [x * 1.6, y * 1.6]], 2, '#a9d46a'); for (const s of [-1, 1]) twig([[x * .95, y * .95], [x * 1.25 - y * .32 * s, y * 1.25 + x * .32 * s]], 1.4, '#a9d46a'); }); disc(0, 0, 5, '#c3e86a'); }
+  ]
+];
+const art = new Map();
+function plantArt(n) {
+  const fine = clamp(Math.ceil(view().k * S * 4) / 4, .5, 2.5), key = [site, n, fine].join();
+  if (!art.has(key)) {
+    if (art.size > 23) art.clear();
+    const c = document.createElement('canvas'), old = g; c.width = c.height = Math.ceil(PLANT * 2 * fine);
+    g = c.getContext('2d'); g.scale(fine, fine); g.translate(PLANT, PLANT);
+    try { PLANTS[site][n](); } finally { g = old; }
+    art.set(key, c);
+  }
+  return art.get(key);
+}
+function grow(u, v, n, size, tall) { // steht immer aufrecht zum Licht und wiegt sich leicht
+  g.save(); g.translate(u, v); g.rotate((tall ? TAU / 4 : 0) + (calm || site === 2 ? 0 : Math.sin(clock * 1.3 + u * .7) * .05));
+  g.drawImage(plantArt(n), -PLANT * size, -PLANT * size, PLANT * 2 * size, PLANT * 2 * size); g.restore();
+}
+// Der Grund der Schlucht: Erzader, Pilzgeflecht, gefrorener Fluss oder Urwaldbach
+function drawGround(w, c, cells) {
+  g.lineJoin = site === 1 || site === 3 ? 'round' : 'bevel'; g.lineCap = 'butt';
+  const flow = (wide, color, alpha, wave, size = 58) => { g.lineWidth = wide; g.strokeStyle = color; g.globalAlpha = alpha; g.beginPath(); let first = true; cells(size, .8, (i, u) => { const v = mid(u) + wave(i, u); first ? g.moveTo(u, v) : g.lineTo(u, v); first = false; }); g.stroke(); g.globalAlpha = 1; };
+  if (site === 0) for (const [lw, a] of [[30, .1], [5, .6]]) flow(lw, c[8], a, i => (hash(i, 3) - .5) * 92);
+  if (site === 1) {
+    cells(210, .8, (i, u) => { const v = mid(u) + (hash(i, 23) - .5) * 190, r = 26 + hash(i, 24) * 34; for (const [k, a] of [[1.5, .08], [1, .16], [.6, .3]]) { g.globalAlpha = a; disc(u, v, r * k, c[8]); } g.globalAlpha = 1; });
+    for (const [q, lw] of [[0, 4], [1, 2.5], [2, 2.5]]) flow(lw, c[8], q ? .3 : .5, i => (hash(i, 3 + q) - .5) * 70 + [0, -72, 72][q], 42);
+  }
+  if (site === 2) {
+    flow(150, '#1d5c8a', .55, () => 0, 92); flow(96, '#3f92bf', .4, () => 0, 92);
+    for (const q of [-1, 1]) flow(3, '#d3eff7', .45, i => q * 26 + (hash(i, 5 + q) - .5) * 64, 46);
+    cells(140, .8, (i, u) => { const v = mid(u) + (hash(i, 25) - .5) * 80, l = 30 + hash(i, 26) * 30, a = hash(i, 27) * TAU; g.globalAlpha = .4; twig([[u, v], [u + Math.cos(a) * l, v + Math.sin(a) * l * .7]], 2, '#e9fbff'); g.globalAlpha = 1; });
+  }
+  if (site === 3) {
+    const bend = (i, u) => Math.sin(u / 90) * 16; flow(138, '#0f4a4a', .9, bend, 34); flow(104, '#1a7a72', .8, bend, 34);
+    const run = calm ? 0 : clock * 70;
+    cells(74, .8, (i, u) => { const q = (hash(i, 25) - .5) * 80, x = u - run % 74, v = mid(x) + bend(0, x) + q, l = 18 + hash(i, 26) * 26; g.globalAlpha = .5; twig([[x, v], [x + l, mid(x + l) + bend(0, x + l) + q]], 3, '#7fe3c4'); g.globalAlpha = 1; });
+    cells(190, .8, (i, u) => { const q = hash(i, 28) < .5 ? -1 : 1, v = mid(u) + bend(i, u) + q * (34 + hash(i, 29) * 22), r = 9 + hash(i, 30) * 7; disc(u, v, r, '#3f7a34'); disc(u - 1.5, v - 1.5, r * .8, '#66a63e'); shape([[u, v], [u - r * 1.3, v - r * .45], [u - r * 1.3, v + r * .45]], '#1a7a72'); if (hash(i, 27) < .5) disc(u + 2, v, 3.6, '#ff9ec0'); });
+  }
+}
+// Was die Schlucht tief unter dem Schiff überspannt: Steinbogen, Pilzfäden, geborstene Eisbrücke, Baumstamm
+function drawBridge(i, u, c) {
+  const a = wall(u, -1), b = wall(u, 1), t = 20 + hash(i, 32) * 16, m = mid(u), dark = fn => { g.save(); g.globalAlpha = .35; g.translate(-18, 8); fn('#000', '#000', '#000'); g.restore(); };
+  if (site === 0) { const arch = (x, y) => { shape([[u - t, a], [u - t * .5, m + 10], [u - t, b], [u + t, b], [u + t * .5, m - 8], [u + t, a]], x); shape([[u + t * .4, a], [u + t * .2, m], [u + t * .4, b], [u + t, b], [u + t * .5, m - 8], [u + t, a]], y); }; dark(arch); arch(c[2], c[3]); }
+  if (site === 1) { const net = (x, y) => { for (const [q, lw] of [[-t * 1.4, 7], [0, 11], [t * 1.5, 6]]) twig([[u + q * 1.5, a], [u + q * .4 + 8, m - 30], [u - q * .3, m + 40], [u + q * 1.3, b]], lw, x); for (const q of [-60, 5, 66]) disc(u + q * .1, m + q, 6, y); }; dark(net); net(c[3], c[8]); }
+  if (site === 2) { const slab = (x, y) => { shape([[u - t * 1.6, a], [u + t * 1.5, a], [u + t * .5, m - 34], [u + 2, m - 58], [u - t * .4, m - 26]], x); shape([[u + t * .3, a], [u + t * 1.5, a], [u + t * .5, m - 34], [u + 2, m - 58]], y); shape([[u - t * 1.3, b], [u + t * 1.7, b], [u + t * .3, m + 40], [u - 4, m + 62], [u - t * .5, m + 30]], x); shape([[u + t * .3, b], [u + t * 1.7, b], [u + t * .3, m + 40], [u - 4, m + 62]], y); }; dark(slab); slab(c[3], c[4]); }
+  if (site === 3) { const k = (hash(i, 34) - .5) * 150, trunk = (x, y, z) => { twig([[u - k, a - 10], [u + k, b + 10]], t * 1.5, x); twig([[u - k + 5, a - 10], [u + k + 5, b + 10]], t * .7, y); for (const q of [.2, .42, .71]) for (const [x, y, r] of [[-6, -9, .34], [-2, 2, .46], [-7, 12, .3], [3, 9, .24]]) disc(u - k + 2 * k * q + x, a + (b - a) * q + y, t * r, z); }; dark(trunk); trunk('#3d2c17', '#5f4522', '#3f7a34'); }
+}
+// Was vom Rand in die Schlucht hängt: Kristalle, Leuchtfäden, Eiszapfen, Lianen
+function drawFringe(i, u, side, c) {
+  const v = wall(u, side) + side * 4;
+  if (site === 0) for (const [q, l, x] of [[-11, 17, -8], [9, 15, 9], [0, 27, 2]]) { const tip = [u + q + x, v - side * l]; shape([[u + q - 6, v], tip, [u + q + 6, v]], c[8]); shape([[u + q + 1, v], tip, [u + q + 6, v]], c[7]); }
+  if (site === 1) for (const [q, l] of [[-14, 15], [0, 25], [13, 18]]) { const x = u + q + (calm ? 0 : Math.sin(clock * 1.6 + i + q) * 4), y = wall(u + q, side) - side * l; twig([[u + q, wall(u + q, side) + side * 4], [u + q, y + side * l * .5], [x, y]], 2.4, '#8f5cc4'); g.globalAlpha = .28; disc(x, y, 8, c[8]); g.globalAlpha = 1; disc(x, y, 3.6, '#c9fff0'); }
+  if (site === 2) for (const [q, l] of [[-24, 14], [-12, 25], [0, 17], [11, 28], [23, 13]]) { const y = wall(u + q, side) + side * 3; shape([[u + q - 6, y], [u + q - 1, y - side * l], [u + q + 6, y]], '#e9fbff'); shape([[u + q, y], [u + q - 1, y - side * l], [u + q + 6, y]], '#6fb4d6'); }
+  if (site === 3) for (const [q, l] of [[-18, 20], [-3, 30], [14, 22]]) { const y = wall(u + q, side) + side * 5, s = calm ? 0 : Math.sin(clock * 1.2 + i + q) * 4; twig([[u + q, y], [u + q + s * .4, y - side * l * .6], [u + q + s, y - side * l]], 2.6, '#2f6b35'); for (const k of [.45, .75, 1]) { disc(u + q + s * k + 3, y - side * l * k, 3.8, '#66a63e'); disc(u + q + s * k - 3, y - side * l * (k - .12), 3.2, '#9fce54'); } }
+}
 function drawCanyon(w) {
   const c = rockTones(), cu = dive.cam + w.L / 2, par = (s, fn) => { g.save(); g.translate(cu, ACROSS / 2); g.scale(s, s); g.translate(-cu, -ACROSS / 2); fn(); g.restore(); };
   const cells = (size, s, fn) => { const r = w.L / 2 / s + size; for (let i = Math.floor((cu - r) / size); i <= (cu + r) / size; i++) fn(i, i * size); };
+  const salt = Math.floor(dive.seed), pick = k => Math.floor(hash(k, 73 + salt) * 4);
   g.fillStyle = c[0]; g.fillRect(dive.cam - 200, -900, w.L + 400, 2400);
-  par(.8, () => { // leuchtende Ader am Grund
-    g.lineJoin = 'bevel'; g.strokeStyle = c[8];
-    for (const [lw, a] of [[30, .1], [5, .6]]) { g.lineWidth = lw; g.globalAlpha = a; g.beginPath(); let first = true; cells(58, .8, (i, u) => { const v = mid(u) + (hash(i, 3) - .5) * 92; first ? g.moveTo(u, v) : g.lineTo(u, v); first = false; }); g.stroke(); }
-    g.globalAlpha = 1;
-  });
-  strata(w, 74, 21, 24, .86, c[1], c[0], c[2], 9, 170, false);
-  par(.92, () => cells(430, .92, (i, u) => { // Felsbogen tief unten
-    if (hash(i, 31) < .45 || u < 700) return; const a = wall(u, -1), b = wall(u, 1), t = 20 + hash(i, 32) * 16, m = mid(u);
-    g.globalAlpha = .35; shape([[u - t - 18, a], [u - t * .5 - 18, m], [u - t - 18, b], [u + t - 18, b], [u + t * .5 - 18, m], [u + t - 18, a]], '#000'); g.globalAlpha = 1;
-    shape([[u - t, a], [u - t * .5, m + 10], [u - t, b], [u + t, b], [u + t * .5, m - 8], [u + t, a]], c[2]); shape([[u + t * .4, a], [u + t * .2, m], [u + t * .4, b], [u + t, b], [u + t * .5, m - 8], [u + t, a]], c[3]);
-  }));
-  strata(w, 34, 11, 18, .94, c[2], c[1], c[3], 9, 150);
-  strata(w, 0, 0, 15, 1, c[5], c[3], c[4], 13, 260);
-  cells(150, 1, (i, u) => { // Kristalle an den Wänden
-    if (hash(i, 41) < .45) return; const side = hash(i, 42) < .5 ? -1 : 1, v = wall(u, side) + side * 4;
-    for (const [q, l, x] of [[-11, 17, -8], [9, 15, 9], [0, 27, 2]]) { const tip = [u + q + x, v - side * l]; shape([[u + q - 6, v], tip, [u + q + 6, v]], c[8]); shape([[u + q + 1, v], tip, [u + q + 6, v]], c[7]); }
-  });
-  cells(104, 1, (i, u) => { for (const side of [-1, 1]) { // Krater und Risse auf dem Fels
+  par(.8, () => drawGround(w, c, cells));
+  strata(w, 74, 21, here().jag * 1.3, .86, c[1], c[0], c[2], 9, 170, false);
+  par(.86, () => { g.globalAlpha = .5; cells(96, .86, (i, u) => { for (const side of [-1, 1]) { const k = i * 2 + side; if (hash(k, 81 + salt) < .5) { const x = u + hash(k, 82) * 60; grow(x, wall(x, side) - side * (28 + hash(k, 83) * 16), pick(k + 900), .5 + hash(k, 84) * .3, w.tall); } } }); g.globalAlpha = 1; });
+  par(.92, () => cells(430, .92, (i, u) => { if (hash(i, 31) > .45 && u > 700) drawBridge(i, u, c); }));
+  strata(w, 34, 11, here().jag, .94, c[2], c[1], c[3], 9, 150);
+  strata(w, 0, 0, here().jag, 1, c[5], c[3], c[4], 13, 260);
+  cells([150, 104, 118, 92][site], 1, (i, u) => { if (hash(i, 41) > .4) drawFringe(i, u, hash(i, 42) < .5 ? -1 : 1, c); });
+  if (site !== 1) cells(104, 1, (i, u) => { for (const side of [-1, 1]) { // Krater, Schneeflecken oder Moos auf dem Fels
     const k = i * 2 + side, r = 6 + hash(k, 51) * 15, x = u + hash(k, 53) * 60, v = wall(x, side) + side * (r + 14 + hash(k, 52) * 70);
     if (v < -90 - r || v > ACROSS + 90 + r) continue;
+    if (site) { disc(x, v, r * 1.2, c[6]); disc(x + r, v + r * .5, r * .8, c[6]); continue; }
     disc(x, v, r, c[7]); disc(x + r * (w.tall ? -.2 : .2), v + r * .2, r * .74, c[4]);
   } });
-  strata(w, -62, 5, 26, 1.07, c[6], c[7], c[5], 9, 1500);
+  cells(56, 1, (i, u) => { for (const side of [-1, 1]) { // Pflanzen am Schluchtrand
+    const k = i * 2 + side; if (hash(k, 71 + salt) > .62) continue;
+    const size = .5 + hash(k, 72) * .42, x = u + hash(k, 74) * 40, v = wall(x, side) + side * (size * 40 - 6 + hash(k, 75) * 46);
+    if (v > -PLANT && v < ACROSS + PLANT) grow(x, v, pick(k), size, w.tall);
+  } });
+  for (const isle of dive.isles) if (isle.u < dive.cam + w.L + 60 && isle.u + isle.len > dive.cam - 60) for (let u = isle.u + 30, i = 0; u < isle.u + isle.len - 20; u += 44, i++) { const h = isleHalf(u); if (h > 17) grow(u, isleMid(u) + (hash(i, 77 + salt) - .5) * h * .5, pick(i + 300 + Math.floor(isle.u)), Math.min(.95, h / 44), w.tall); }
+  strata(w, -62, 5, here().jag * 1.4, 1.07, c[6], c[7], c[5], 9, 1500);
+  par(1.07, () => cells(118, 1.07, (i, u) => { for (const side of [-1, 1]) { const k = i * 2 + side + 5000, x = u + hash(k, 85) * 50; if (hash(k, 86 + salt) < .7) { const v = wall(x, side) + side * (112 + hash(k, 87) * 60); if (v > -60 && v < ACROSS + 60) grow(x, v, pick(k), 1 + hash(k, 88) * .4, w.tall); } } }));
+}
+// Was in der Luft liegt und das Tempo zeigt: Staub, Sporen, Schnee, Pollen
+function drawAir(w) {
+  if (calm) return;
+  const d = dive; g.strokeStyle = g.fillStyle = here().dust;
+  for (let i = 0; i < (site ? 22 : 12); i++) {
+    const q = w.L + 200, u = d.cam + q - (d.cam * (1.1 + hash(i, 61) * .8) + hash(i, 62) * q) % q - 100, v = hash(i, 63) * ACROSS + (site ? Math.sin(clock * (.6 + hash(i, 64)) + i) * 30 : 0), r = 1.5 + hash(i, 65) * 2.5;
+    if (!site) { g.globalAlpha = .16; g.lineWidth = 2; g.beginPath(); g.moveTo(u, v); g.lineTo(u + 46, v); g.stroke(); continue; }
+    if (site === 1) { g.globalAlpha = .14; disc(u, v, r * 3, here().dust); }
+    g.globalAlpha = site === 2 ? .6 : .5; disc(u, v, r, here().dust);
+  }
+  g.globalAlpha = 1;
 }
 const dart = (pts, side) => pts.map(([x, y]) => [x, y * side]);
 // Der Schluchtjäger, Nase zeigt nach +x. roll kippt ihn, open klappt die Flügel aus.
@@ -883,7 +1133,9 @@ function drawFoe(e) {
     disc(0, 0, 11, col('#ff5c7a')); disc(-2, -2, 6, col('#ff8fa4')); if (e.aim > 0) disc(31, 0, 3 + 7 * (1 - e.aim / .45), '#ffd0d9');
     return;
   }
+  if (!['swarm', 'hunter', 'drill', 'mine'].includes(e.kind)) return drawNative(e, col, both);
   const look = Math.atan2(dive.v - e.v, dive.u - e.u) - (e.kind === 'swarm' ? e.a : Math.PI); g.rotate(e.kind === 'swarm' ? e.a : Math.PI);
+  if (e.kind === 'swarm' && site) return drawPack(e, col, both, look);
   if (e.kind === 'swarm') {
     const f = Math.sin(e.t * 22 + e.i) * 3; both([[4, 5], [-9, 19 + f], [-17, 17 + f], [-8, 4]], '#a62f4d', '#7d2440'); shape([[-10, -4], [-22 - f, 0], [-10, 4]], '#ffb066');
     shape([[17, 0], [5, -9], [-10, -7], [-14, 0], [-10, 7], [5, 9]], col('#c43e5f')); shape([[17, 0], [5, -9], [-10, -7], [-14, 0]], col('#ff5c7a')); eyeball(3, 0, 5.4, look);
@@ -906,6 +1158,93 @@ function drawFoe(e) {
     g.strokeStyle = '#7c5a48'; g.lineWidth = 2.5; g.beginPath(); const q = calm ? 0 : e.t * (e.dash ? 9 : 3) % 1; for (let i = 0; i < 4; i++) { const x = 8 + (i + q) * 7, h = 15 * (1 - (x - 8) / 28); if (h > 0) { g.moveTo(x, -h); g.lineTo(Math.min(36, x + 5), Math.max(0, h - 3)); } } g.stroke();
   }
 }
+// ---------- Gegner der übrigen Schluchten zeichnen ----------
+const oval = (x, y, a, b, c, turn = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, turn, 0, TAU); g.fill(); };
+function drawPack(e, col, both, look) { // Schwarmgegner je Schlucht, Nase zeigt nach +x
+  const f = calm ? .5 : Math.sin(e.t * (site === 3 ? 60 : 15) + e.i);
+  if (site === 1) { // Sporenfalter
+    for (const s of [-1, 1]) { oval(-5, s * 13, 10, 7 + f * 2.5, '#7a3118', s * -.5); oval(3, s * 14, 11, 9 + f * 3, col('#e06a2c'), s * .5); oval(4, s * 15, 6, 4.5 + f * 1.5, col('#ffc49a'), s * .5); disc(4, s * 15, 2, '#552012'); }
+    twig([[13, -2], [21, -8]], 1.6, '#ffc49a'); twig([[13, 2], [21, 8]], 1.6, '#ffc49a'); oval(0, 0, 14, 5.5, col('#552012')); eyeball(8, 0, 5, look, '#6a3fa8');
+  }
+  if (site === 2) { // Eisdolch
+    both([[6, 3], [-8, 19], [-16, 16], [-10, 2]], '#7440b8', '#4c2a80'); if (e.go) shape([[-12, -4], [-30 - f * 6, 0], [-12, 4]], '#ffffff');
+    shape([[23, 0], [3, -8], [-14, 0], [3, 8]], col('#9a5ce0')); shape([[23, 0], [3, -8], [-14, 0]], col('#e2c4ff')); eyeball(1, 0, 4.6, look, '#ff5c7a');
+  }
+  if (site === 3) { // Wespe
+    g.globalAlpha = .55; for (const s of [-1, 1]) oval(-1, s * (11 + f * 2), 7, 12, '#f4ffe0', s * .45); g.globalAlpha = 1;
+    shape([[-13, -3], [-25, 0], [-13, 3]], '#fff1da'); oval(-7, 0, 11, 7.5, col('#ffd84a')); for (const x of [-12, -5]) { g.fillStyle = col('#33240c'); g.fillRect(x, -6.6, 3.6, 13.2); } disc(5, 0, 6.5, col('#33240c')); disc(11, 0, 6, col('#ffd84a')); for (const s of [-1, 1]) twig([[15, s * 2], [21, s * 6]], 1.6, '#33240c'); eyeball(12, 0, 4.6, look, '#d3336f');
+  }
+}
+function drawNative(e, col, both) {
+  const look = Math.atan2(dive.v - e.v, dive.u - e.u), t = e.t, beat = calm ? 0 : Math.sin(t * 3.4);
+  if (e.kind === 'shroom') {
+    const k = e.aim > 0 ? 1 + .22 * (1 - e.aim / .6) : 1; ring(9, a => disc(Math.cos(a) * 21, Math.sin(a) * 21, 7, '#42180f')); g.scale(k, k);
+    disc(0, 0, 22, '#7a3118'); disc(-1, -1, 19.5, col('#e06a2c')); disc(-4, -4, 12, col('#ff8f4d')); ring(5, a => disc(Math.cos(a) * 13, Math.sin(a) * 13, 4, col('#ffe9c9')), .4); disc(0, 0, 7.5, '#42180f'); disc(0, 0, 5.5, e.aim > 0 ? '#ffd0d9' : '#963d1a');
+  }
+  if (e.kind === 'jelly') {
+    g.rotate(Math.PI); const R = 27 + beat * 2.5; for (const y of [-18, -10, -3, 5, 12, 19]) { const s = calm ? 0 : Math.sin(t * 4 + y) * 6; twig([[-10, y * .9], [-32, y + s], [-50 + Math.abs(y) * .6, y - s]], 3.4, '#b84d1f'); disc(-50 + Math.abs(y) * .6, y - s, 3, '#ffc49a'); }
+    g.globalAlpha = .3; disc(0, 0, R + 7, '#ff8f4d'); g.globalAlpha = 1; oval(0, 0, R * .92, R, col('#963d1a')); oval(2, 0, R * .78, R * .86, col('#e06a2c')); oval(5, 0, R * .5, R * .6, col('#ff8f4d'));
+    ring(8, a => oval(Math.cos(a) * R * .66 + 1, Math.sin(a) * R * .74, 3.4, 3.4, '#ffe9c9')); eyeball(8, 0, 9.5, look - Math.PI, '#6a3fa8');
+    if (e.aim > 0) { g.globalAlpha = .9; g.strokeStyle = '#ffd0d9'; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, R + 14 * (e.aim / .5), 0, TAU); g.stroke(); g.globalAlpha = 1; }
+  }
+  if (e.kind === 'puff') {
+    const lit = e.fuse > 0 && e.fuse * 14 % 1 > .4, k = (e.fuse > 0 ? 1.35 - e.fuse * .6 : 1) + beat * .04; g.scale(k, k); g.rotate(Math.sin(t) * .3); ring(10, a => leaf(a, 12, 27, 4, '#ffe9c9', '#cdaa7c'));
+    disc(0, 0, 19, '#7a3118'); disc(-1.5, -1.5, 16.5, col(lit ? '#fff1da' : '#ff8f4d')); disc(-5, -5, 8, col('#ffc49a')); for (const [x, y, r] of [[7, 3, 3.6], [-3, 9, 3], [6, -8, 2.6]]) disc(x, y, r, '#963d1a');
+  }
+  if (e.kind === 'spore') { g.rotate(Math.PI); shape([[-6, -5], [-20 - beat * 3, 0], [-6, 5]], '#b84d1f'); disc(0, 0, 9.5, '#7a3118'); disc(-.5, -.5, 7.6, col('#ff8f4d')); disc(1, 0, 3.4, '#fff1da'); }
+  if (e.kind === 'prism') {
+    g.rotate(Math.PI); const k = e.gape; both([[-4, 12], [-20, 32], [-32, 26], [-20, 8]], '#5d3399', '#361d5e');
+    ring(6, (a, i) => shape([[0, 0], [Math.cos(a) * 25, Math.sin(a) * 25], [Math.cos(a + TAU / 6) * 25, Math.sin(a + TAU / 6) * 25]], col(['#7440b8', '#5d3399', '#7440b8', '#9a5ce0', '#c58bff', '#9a5ce0'][i]))); eyeball(4, 0, 10, look - Math.PI, '#ff5c7a');
+    for (const s of [-1, 1]) { const y = s * k * 24, x = -k * 6; shape([[x + 33, y], [x + 26, y + s * 25], [x + 6, y + s * 34], [x + 12, y + s * 14], [x + 16, y]], '#2f7f8c'); shape([[x + 33, y], [x + 26, y + s * 25], [x + 6, y + s * 34], [x + 19, y + s * 13], [x + 22, y]], e.ping > 0 ? '#ffffff' : s < 0 ? '#e9fbff' : '#a6d6ea'); }
+    if (e.shots && e.open > 0) for (const s of [-1, 1]) disc(28, s * 17, 3 + 6 * Math.min(1, (1.9 - e.open) / .65), '#ffd0d9');
+  }
+  if (e.kind === 'boulder' || e.kind === 'chunk') {
+    g.rotate(e.a); const R = e.r * 1.12, p = i => { const a = i / 9 * TAU, q = R * (.86 + hash(i % 9, e.seed) * .24); return [Math.cos(a) * q, Math.sin(a) * q]; };
+    for (let i = 0; i < 9; i++) shape([[0, 0], p(i), p(i + 1)], col(['#5d3399', '#7440b8', '#9a5ce0', '#c58bff', '#e2c4ff', '#c58bff', '#9a5ce0', '#7440b8', '#4c2a80'][i])); shape(Array.from({ length: 9 }, (_, i) => p(i).map(q => q * .52)), col('#e9fbff'));
+    twig([[-R * .5, R * .05], [-R * .22, -R * .1], [-R * .3, -R * .34], [-R * .05, -R * .5]], 2, '#9a5ce0'); twig([[R * .12, R * .5], [R * .2, R * .22], [R * .46, R * .16]], 2, '#9a5ce0');
+  }
+  if (e.kind === 'lens') {
+    const s = Math.sign(e.end - e.v), charge = e.aim > 0 ? 1 - e.aim / .8 : e.beam > 0 ? 1 : 0; ring(8, a => leaf(a, 8, 27, 7, '#4c2a80', '#2a174a')); shape([[-19, -s * 12], [19, -s * 12], [12, s * 16], [-12, s * 16]], col('#5d3399')); shape([[-19, -s * 12], [0, -s * 12], [0, s * 16], [-12, s * 16]], col('#7440b8'));
+    disc(0, s * 9, 12, '#e2c4ff'); disc(0, s * 9, 9, charge ? '#ff5c7a' : '#4c2a80'); disc(0, s * 9, 9 * charge, '#fff1da');
+  }
+  if (e.kind === 'snapper') {
+    g.rotate(e.a); const o = e.aim > 0 ? .9 * (1 - e.aim / .5) : e.k > 0 ? e.k < .2 ? 1 : .12 : .25 + beat * .06;
+    disc(-9, 0, 12, '#24592f'); ring(5, a => leaf(a, 0, 23, 6, '#66a63e', '#2f6b35'), Math.PI * .75);
+    for (const s of [-1, 1]) { g.save(); g.translate(-8, 0); g.rotate(s * o * .75); shape([[0, 0], [2, s * 16], [22, s * 17], [38, s * 5], [36, 0]], col('#a8234f')); shape([[2, s * 3], [6, s * 12], [21, s * 13], [33, s * 4], [31, 0]], col('#ff5c8f')); for (const x of [10, 17, 24, 31]) shape([[x - 3, s * 1], [x + 3, s * 1], [x + 1, -s * 7]], '#fff1da'); g.restore(); }
+    disc(-6, 0, 7, col('#66a63e'));
+  }
+  if (e.kind === 'crawler') {
+    g.rotate(e.a); const s = calm ? 0 : Math.sin(t * 13 + e.i * 1.4) * 4; for (const q of [-1, 1]) for (const x of [-6, 5]) twig([[x, q * 11], [x + s * q, q * 21]], 3, '#33240c');
+    disc(0, 0, 16, '#46310f'); disc(-1, -1, 14, col(e.i % 2 ? '#d9a928' : '#ffd84a')); disc(-3, -3, 8, col('#ffeb9c')); ring(3, a => disc(Math.cos(a) * 9, Math.sin(a) * 9, 2.4, '#d3336f'), .5);
+    if (e.head) { for (const q of [-1, 1]) { shape([[10, q * 4], [25, q * 13], [23, q * 2]], '#fff1da'); twig([[6, q * 9], [15, q * 21]], 2, '#33240c'); disc(15, q * 21, 3, '#d3336f'); } eyeball(5, -6, 5.5, look - e.a, '#d3336f'); eyeball(5, 6, 5.5, look - e.a, '#d3336f'); }
+  }
+  if (e.kind === 'pod') {
+    const lit = e.fuse > 0 && e.fuse * 14 % 1 > .4, k = e.fuse > 0 ? 1.15 : 1; g.scale(k, k); g.rotate(e.u + beat * .08); ring(6, a => leaf(a, 6, 26, 6.5, '#66a63e', '#24592f'));
+    disc(0, 0, 14.5, '#7a1740'); disc(-1, -1, 12.5, col('#d3336f')); ring(6, a => leaf(a, 2, 12, 2.6, '#ff7fa8', '#a8234f')); disc(0, 0, 5, lit ? '#fff1da' : '#ffd84a');
+  }
+}
+// Zubehör unter den Gegnern: Strahl der Frostlinse, Hals des Schnappers, Ranke der Samenkapseln
+function drawRigs() {
+  for (const e of dive.foes) {
+    if (e.kind === 'lens') {
+      const y = e.v + Math.sign(e.end - e.v) * 20, line = (lw, c, a) => { g.globalAlpha = a; g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(e.u, y); g.lineTo(e.u, e.end); g.stroke(); };
+      if (e.beam > 0) { const f = calm ? 1 : rnd(.85, 1.15); line(26 * f, '#ff5c7a', .25); line(13 * f, '#ff5c7a', .8); line(5, '#fff1da', 1); g.globalAlpha = .7; disc(e.u, e.end, 12 * f, '#ffd0d9'); }
+      else if (e.aim > 0) { g.setLineDash([10, 12]); line(3, '#ff5c7a', .35 + .55 * (1 - e.aim / .8)); g.setLineDash([]); }
+      g.globalAlpha = 1;
+    }
+    if (e.kind === 'snapper') { const m = [(e.bu + e.u) / 2 + 12 * e.side, (e.bv + e.v) / 2]; twig([[e.bu, e.bv + e.side * 14], m, [e.u, e.v]], 13, '#1f4d2a'); twig([[e.bu, e.bv + e.side * 14], m, [e.u, e.v]], 8, '#4f9440'); g.save(); g.translate(e.bu, e.bv); ring(8, a => leaf(a, 0, 32, 8, '#66a63e', '#24592f')); g.restore(); }
+    if (e.kind === 'pod' && e.lead) { const a = wall(e.u, -1), b = wall(e.u, 1), p = []; for (let i = 0; i <= 12; i++) p.push([e.u + Math.sin(i * 1.3 + e.u) * 7, a + (b - a) * i / 12]); g.globalAlpha = .9; twig(p, 5, '#24592f'); twig(p, 2.4, '#66a63e'); g.globalAlpha = 1; }
+  }
+}
+// Farben des Wächters je Schlucht, ausgehend vom Rot der Dornenkluft
+const RED = ['#ff5c7a', '#c43e5f', '#a62f4d', '#862540', '#7d2440', '#5c1a30', '#4f152a', '#3a1220', '#ff8fa4'];
+const SKINS = [null, ['#ff8f4d', '#e06a2c', '#b84d1f', '#963d1a', '#7a3118', '#552012', '#42180f', '#2c100a', '#ffc49a'], ['#c58bff', '#9a5ce0', '#7440b8', '#5d3399', '#4c2a80', '#361d5e', '#2a174a', '#1c0f33', '#e2c4ff'], ['#ffd84a', '#d9a928', '#a97c1c', '#8a6416', '#6b4c14', '#463110', '#33240c', '#221808', '#ffeb9c']].map(list => list && Object.fromEntries(RED.map((c, i) => [c, list[i]])));
+function drawGrowth(t) { // was auf seinem Panzer wächst
+  for (const s of [-1, 1]) for (const [x, y, r] of [[-38, 26, 9], [-20, 34, 11], [-50, 12, 7]]) { g.save(); g.translate(x, y * s);
+    if (site === 1) { disc(0, 0, r, '#0f6f78'); disc(-1, -1, r * .82, '#5ff0d0'); disc(-r * .3, -r * .2, r * .24, '#eafff6'); disc(r * .3, r * .2, r * .18, '#eafff6'); }
+    if (site === 2) ring(5, a => leaf(a, 0, r * 1.9, r * .5, '#e9fbff', '#6fb4d6', .5), x);
+    if (site === 3) ring(6, a => leaf(a, 0, r * 1.9, r * .55, '#7cc04a', '#2f6b35'), x + (calm ? 0 : Math.sin(t * 2) * .1)); g.restore(); }
+}
 function drawKeeper(b) {
   const col = (c, p = b) => p.flash > 0 ? '#fff1da' : c, both = (pts, a, c = a) => { shape(dart(pts, -1), col(a)); shape(dart(pts, 1), col(c)); }, closed = b.segs.some(p => p.hp > 0), hard = !closed && b.hp < b.max * .5, wob = Math.sin(b.t * 3), c = b.act;
   const oct = (R, color) => shape(Array.from({ length: 8 }, (_, i) => [Math.cos((i + .5) / 8 * TAU) * R, Math.sin((i + .5) / 8 * TAU) * R]), color);
@@ -918,13 +1257,14 @@ function drawKeeper(b) {
   for (const s of [-1, 1]) { const f = (calm ? 8 : rnd(4, 20)) + push; shape([[-58, s * 22 - 9], [-84 - f, s * 22], [-58, s * 22 + 9]], '#ff5c7a'); shape([[-58, s * 22 - 5], [-72 - f * .6, s * 22], [-58, s * 22 + 5]], '#ffb066'); }
   for (const p of b.segs) if (p.type !== 'plate') { // Träger zu Geschützen und Brutkammern, nach der Zerstörung glühende Stümpfe
     const x = -p.du, y = -p.dv, k = p.hp > 0 ? 1 : .55; g.lineCap = 'round';
-    for (const [lw, t] of [[20, '#4f152a'], [10, '#7d2440']]) { g.strokeStyle = t; g.lineWidth = lw; g.beginPath(); g.moveTo(-10, Math.sign(y) * 26); if (p.type === 'gun') g.lineTo(-10 - 12 * k, Math.sign(y) * (26 + 46 * k)); if (k === 1) g.lineTo(x, y); else if (p.type === 'hatch') g.lineTo(-30, Math.sign(y) * 44); g.stroke(); }
+    for (const [lw, t] of [[20, '#4f152a'], [10, '#7d2440']]) { g.strokeStyle = tone(t); g.lineWidth = lw; g.beginPath(); g.moveTo(-10, Math.sign(y) * 26); if (p.type === 'gun') g.lineTo(-10 - 12 * k, Math.sign(y) * (26 + 46 * k)); if (k === 1) g.lineTo(x, y); else if (p.type === 'hatch') g.lineTo(-30, Math.sign(y) * 44); g.stroke(); }
     if (k < 1) disc(p.type === 'gun' ? -17 : -30, Math.sign(y) * (p.type === 'gun' ? 52 : 45), 6 + wob, '#ffb066');
   }
   for (let i = 0; i < 3; i++) both([[30 - i * 26, 34], [44 - i * 26 + wob * 2, 62 - i * 3], [18 - i * 26, 40]], '#fff1da', '#d3bfa3'); // Dornen
   both([[64, 6], [52, 30], [22, 48], [-28, 52], [-60, 34], [-66, 0], [0, 0], [40, 0]], '#7d2440', '#5c1a30');
   both([[50, 4], [40, 24], [16, 38], [-24, 41], [-48, 26], [-52, 0], [0, 0]], closed ? '#a62f4d' : '#ff5c7a', closed ? '#862540' : '#c43e5f');
   both([[8, 38], [-4, 40], [-14, 0], [-2, 0]], '#7d2440', '#5c1a30'); both([[-26, 41], [-34, 34], [-40, 0], [-30, 0]], '#7d2440', '#5c1a30');
+  drawGrowth(b.t);
   if (!closed) for (const s of [-1, 1]) { g.strokeStyle = '#ffb066'; g.lineWidth = 3 + wob * .6; g.beginPath(); g.moveTo(-6, s * 4); g.lineTo(-16, s * 14); g.lineTo(-11, s * 24); g.lineTo(-22, s * 34); g.stroke(); } // Risse
   both([[58, 12], [78 + wob * 2, 22], [84 + wob * 2, 8], [66, 2]], '#fff1da', '#d3bfa3'); // Kiefer
   if (c && ['fan', 'spiral'].includes(c.kind)) { g.globalAlpha = .55; disc(62, 0, 8 + 18 * (c.aim > 0 ? 1 - c.aim / .6 : .6), '#ffd0d9'); g.globalAlpha = 1; }
@@ -938,7 +1278,7 @@ function drawKeeper(b) {
     const C = x => col(x, p); g.save(); g.translate(p.u, p.v);
     if (p.type === 'gun') {
       oct(31, '#4f152a'); disc(0, 0, 25, C('#c43e5f')); g.rotate(p.a);
-      for (const s of [-1, 1]) { g.fillStyle = '#4f152a'; g.fillRect(8, s * 9 - 6, 34, 12); g.fillStyle = C('#fff1da'); g.fillRect(8, s * 9 - 4, 32, 8); } disc(0, 0, 17, C('#ff5c7a')); disc(-3, -3, 9, C('#ff8fa4'));
+      for (const s of [-1, 1]) { g.fillStyle = tone('#4f152a'); g.fillRect(8, s * 9 - 6, 34, 12); g.fillStyle = C('#fff1da'); g.fillRect(8, s * 9 - 4, 32, 8); } disc(0, 0, 17, C('#ff5c7a')); disc(-3, -3, 9, C('#ff8fa4'));
       if (c?.kind === 'guns' && c.aim > 0) disc(44, 0, 4 + 10 * (1 - c.aim / .6), '#ffd0d9');
     } else {
       g.rotate(Math.PI); const y = -p.side; // +y zeigt nach aussen
@@ -988,22 +1328,23 @@ function drawBolts() {
   g.globalAlpha = 1;
 }
 function drawDive() {
-  const d = dive, w = view(), at = (o, fn) => { g.save(); g.translate(o.u, o.v); fn(); g.restore(); }, sh = w.tall ? [-34, 24] : [24, 34];
+  const d = dive, F = T.canyon.foes, w = view(), at = (o, fn) => { g.save(); g.translate(o.u, o.v); fn(); g.restore(); }, sh = w.tall ? [-34, 24] : [24, 34];
   g.save(); if (w.tall) { g.translate(0, H); g.rotate(-Math.PI / 2); } else g.translate(0, w.top); g.scale(w.k, w.k); g.translate(-d.cam, 0);
   drawCanyon(w);
   const drop = d.phase === 'in' ? 1 - ease(part01(d.t, .1, 1.15)) : 0, shown = d.phase !== 'dead';
-  g.globalAlpha = .3; for (const e of d.foes) if (e.kind !== 'turret' && !(e.t < 0)) disc(e.u + sh[0] * .8, e.v + sh[1] * .8, e.r * .85, '#000');
+  g.globalAlpha = .3; for (const e of d.foes) if (!F[e.kind].wall && !(e.t < 0)) disc(e.u + sh[0] * .8, e.v + sh[1] * .8, e.r * .85, '#000');
   if (d.boss && !d.boss.dead) { disc(d.boss.u + sh[0], d.boss.v + sh[1], 58, '#000'); for (const a of d.boss.segs) if (a.hp > 0) disc(a.u + sh[0], a.v + sh[1], 26, '#000'); }
   if (shown) { g.save(); g.translate(d.u + sh[0] * (1 + drop * 4), d.v + sh[1] * (1 + drop * 4)); g.scale(.8, .8); shape([[36, 0], [10, 8], [-2, 30], [-18, 36], [-24, 8], [-24, -8], [-18, -36], [-2, -30], [10, -8]], '#000'); g.restore(); }
   g.globalAlpha = 1;
-  for (const e of d.foes) if (e.kind === 'turret') at(e, () => drawFoe(e));
+  drawRigs();
+  for (const e of d.foes) if (F[e.kind].wall) at(e, () => drawFoe(e));
   for (const e of d.foes) if (e.kind === 'drill' && !e.dash && e.t > .3) { // angekündigte Bahn
     g.strokeStyle = '#ff5c7a'; g.globalAlpha = e.t > .75 ? .85 : .4; g.lineWidth = 4; g.setLineDash([12, 14]); g.beginPath(); const ghost = { lock: e.lock };
     for (let u = e.u - 30; u > d.cam - 20; u -= 24) g.lineTo(u, lane(ghost, u, e.f, 26)); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   }
   for (const c of d.drops) at(c, () => drawDrop(c));
-  for (const e of d.foes) if (e.kind !== 'turret' && !(e.t < 0)) at(e, () => drawFoe(e));
-  if (d.boss && !(d.boss.dead && d.t > 1.4)) drawKeeper(d.boss);
+  for (const e of [...d.foes].reverse()) if (!F[e.kind].wall && !(e.t < 0)) at(e, () => drawFoe(e));
+  if (d.boss && !(d.boss.dead && d.t > 1.4)) { skin = SKINS[site]; try { drawKeeper(d.boss); } finally { skin = null; } }
   g.lineCap = 'round';
   drawBolts();
   for (const r of d.blasts) {
@@ -1020,7 +1361,7 @@ function drawDive() {
   if (d.heat > .05 && flying()) { g.strokeStyle = '#ffb066'; g.lineWidth = 4; g.beginPath(); g.arc(d.u, d.v, 46, 0, TAU * Math.min(1, d.heat / T.canyon.scrape)); g.stroke(); }
   for (const s of d.shots) at(s, () => { disc(0, 0, 9.5, '#a62f4d'); disc(0, 0, 7.2, '#ff5c7a'); disc(0, 0, 3.6, '#fff1da'); });
   for (const b of d.bits) { g.globalAlpha = Math.min(1, b.t * 2.5); disc(b.u, b.v, b.r, b.color); }
-  if (!calm) { g.globalAlpha = .16; g.strokeStyle = '#fff1da'; g.lineWidth = 2; g.beginPath(); for (let i = 0; i < 12; i++) { const q = w.L + 200, u = d.cam + q - (d.cam * (1.1 + hash(i, 61) * .8) + hash(i, 62) * q) % q - 100, v = hash(i, 63) * ACROSS; g.moveTo(u, v); g.lineTo(u + 46, v); } g.stroke(); } // Staub zeigt das Tempo
+  drawAir(w);
   g.globalAlpha = 1; g.restore();
 }
 // Zwei Texte über dem Balken. Rechts steht die längste Fassung, die neben dem linken noch Platz hat
@@ -1050,7 +1391,9 @@ function drawPort() {
     g.save(); shape(p.pts.map(turn), c[3]); g.clip(); disc(-r * .22, -r * .24, r, c[5]); disc(-r * .46, -r * .5, r * .6, c[6]);
     for (const [x, y, q] of [[-.6, .3, .14], [.55, -.45, .17], [.5, .55, .11], [-.35, -.65, .1]]) { const [a, b] = turn([x, y]); disc(a, b, q * r, c[3]); disc(a + 3, b + 3, q * r * .74, c[7]); }
     const crack = (k, color) => { const top = [], low = []; for (let i = 0; i <= 10; i++) { const x = -1.1 + i * .22, m = Math.sin(i * 1.3) * .13, h = (.09 + hash(i, 5) * .08) * k; top.push(turn([x, m - h])); low.unshift(turn([x, m + h])); } shape([...top, ...low], color); };
-    crack(1.5, c[3]); crack(1.05, c[1]); crack(.28, c[8]); g.restore();
+    crack(1.5, c[3]); crack(1.05, c[1]); crack(.28, c[8]);
+    for (const [x, y, q, n] of [[-.42, -.34, .42, 0], [.3, -.5, .34, 1], [.62, .3, .36, 2], [-.12, .56, .4, 3], [-.72, .34, .3, 1], [.1, -.78, .26, 2]]) { g.save(); g.translate(...turn([x, y])); g.scale(q * r / PLANT * 1.15, q * r / PLANT * 1.15); PLANTS[site][n](); g.restore(); }
+    g.restore();
     if (dive) return;
     const pulse = calm ? .5 : (clock * .8) % 1; g.strokeStyle = '#7fe3d6'; g.globalAlpha = .7 * (1 - pulse); g.lineWidth = 2; g.beginPath(); g.arc(0, 0, r * (.75 + pulse * .55), 0, TAU); g.stroke();
     g.globalAlpha = 1; g.lineWidth = 3; g.setLineDash([14, 10]); g.lineDashOffset = calm ? 0 : -clock * 14; g.beginPath(); g.arc(0, 0, r * 1.18, 0, TAU); g.stroke(); g.setLineDash([]);
@@ -1370,10 +1713,13 @@ function around(o, r, draw) {
   if (o.y < r) ys.push(H); else if (o.y > H - r) ys.push(-H);
   for (const x of xs) for (const y of ys) { g.save(); g.translate(o.x + x, o.y + y); draw(); g.restore(); }
 }
-const disc = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
+// skin färbt den Wächter je Schlucht um
+let skin = null;
+const tone = c => skin && skin[c] || c;
+const disc = (x, y, r, c) => { g.fillStyle = tone(c); g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
 function shape(points, color) {
   g.beginPath(); points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
-  if (color) { g.fillStyle = color; g.fill(); }
+  if (color) { g.fillStyle = tone(color); g.fill(); }
 }
 function drawRock(k) {
   const c = Math.cos(k.a), s = Math.sin(k.a), turn = (x, y) => [(x * c - y * s) * k.r, (x * s + y * c) * k.r];
@@ -1657,7 +2003,7 @@ function hud() {
   if (now === shown) return;
   shown = now;
   $('score').textContent = score.toLocaleString('de-CH');
-  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? 'Schlucht' : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
+  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? here().name : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
   $('pulse').style.setProperty('--load', gems / T.gemsForPulse * 100 + '%'); $('pulse').className = full ? '' : 'wait'; $('fire').className = touchFire ? 'on' : '';
   $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = guard > 0 ? 'on' : wait ? 'wait' : '';
@@ -1677,7 +2023,7 @@ function release() { for (const k in keys) keys[k] = false; stick.id = null; sti
 function pause() { if (mode !== 'play') return; mode = 'pause'; release(); menu('Pause', dive ? 'Die Schlucht läuft nicht weg.' : 'Die Felsen warten. Sie haben Zeit.', 'Weiter'); }
 function gameOver(won) {
   mode = 'over'; release();
-  if (inCanyon()) return menu(won ? 'Geräumt' : 'Zerschellt', (won ? 'Übung bestanden. ' : 'Übung, zählt nicht für den Rekord. ') + (practice === 'keeper' ? 'Im Spiel wartet der Wächter am Ende der Schlucht.' : 'Im Spiel wartet in jedem Level ein Landeplatz.'), 'Spiel starten');
+  if (inCanyon()) return menu(won ? 'Geräumt' : 'Zerschellt', (won ? 'Übung bestanden. ' : 'Übung, zählt nicht für den Rekord. ') + (practice === 'keeper' ? 'Im Spiel wartet der Wächter am Ende der Schlucht.' : 'Im Spiel wartet in jedem Level ein anderer Asteroid.'), 'Spiel starten');
   if (practice) return menu(won ? 'Besiegt' : 'Zerlegt', won ? 'Übung bestanden. Im Ernstfall kommen vorher drei Runden.' : 'Übung, zählt nicht für den Rekord.', 'Spiel starten');
   const record = score > best;
   if (record) { best = score; try { localStorage.setItem('splitter-best', best); } catch {} }
@@ -1691,7 +2037,8 @@ function go(from) {
 $('go').onclick = () => go();
 $('cont').onclick = () => go({ wave: (reached - 1) * T.roundsPerLevel + 1 });
 for (const b of document.querySelectorAll('[data-boss]')) b.onclick = () => go({ wave: b.dataset.boss * T.roundsPerLevel, boss: true, practice: true });
-for (const k of ['canyon', 'keeper']) $(k).onclick = () => go({ practice: k });
+for (const b of document.querySelectorAll('[data-site]')) b.onclick = () => go({ practice: 'canyon', site: b.dataset.site });
+$('keeper').onclick = () => go({ practice: 'keeper' });
 $('pause').onclick = pause;
 // Vollbild nur anbieten, wo der Browser es für Seiten erlaubt
 const root = document.documentElement, enterFull = root.requestFullscreen || root.webkitRequestFullscreen;

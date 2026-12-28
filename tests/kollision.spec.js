@@ -92,7 +92,7 @@ test.describe('Schlucht', () => {
       await open(page);
       const bad = await page.evaluate(fps => {
         const out = [];
-        for (let k = 0; k < 6; k++) { reseed(100 + k); t.go({ practice: 'canyon' }); let x = 0, y = 0; run(50, fps, i => { const d = t.dive; if (!d || !t.flying() || d.phase === 'boss') return i < 60; d.hull = 3; d.foes = []; d.shots = []; if (i % 25 === 0) { x = (Math.random() - .5) * 90; y = (Math.random() - .5) * 60; } d.dragX = x; d.dragY = y; if (d.phase !== 'in' && [-10, 0, 10].some(q => t.solid(d.u + q, d.v, 6))) out.push(`Flug ${k}, Strecke ${Math.round(d.cam)}`); return out.length < 5; }); }
+        for (let k = 0; k < 8; k++) { reseed(100 + k); t.go({ practice: 'canyon', site: k % 4 }); let x = 0, y = 0; run(50, fps, i => { const d = t.dive; if (!d || !t.flying() || d.phase === 'boss') return i < 60; d.hull = 3; d.foes = []; d.shots = []; if (i % 25 === 0) { x = (Math.random() - .5) * 90; y = (Math.random() - .5) * 60; } d.dragX = x; d.dragY = y; if (d.phase !== 'in' && [-10, 0, 10].some(q => t.solid(d.u + q, d.v, 6))) out.push(`Flug ${k}, Strecke ${Math.round(d.cam)}`); return out.length < 5; }); }
         return out;
       }, fps);
       expect(bad).toEqual([]);
@@ -127,6 +127,57 @@ test.describe('Schlucht', () => {
       d.weapon = 'scatter'; run(6, 60, () => { d.inv = 1; d.v = t.mid(d.u); if (d.bolts.some(b => t.solid(b.u, b.v, -24))) out.push('Kugel im Fels'); return out.length < 3; }); t.keys.Space = false; return out;
     })).toEqual([]);
   });
+});
+
+// ---------- Die vier Schluchten ----------
+for (const [site, name] of ['Dornenkluft', 'Pilzgrotte', 'Frostspalte', 'Lianental'].entries()) test.describe(name, () => {
+  test('Im Schnitt 15 bis 20 % breiter als die alte Schlucht und überall befahrbar', async ({ page }) => {
+    await open(page);
+    const r = await page.evaluate(site => {
+      let sum = 0, n = 0, tight = 1e9;
+      for (let k = 0; k < 40; k++) { reseed(k * 97 + 3); t.go({ practice: 'canyon', site }); for (let u = 900; u < t.T.canyon.length; u += 20) { const a = t.wall(u, -1), b = t.wall(u, 1), h = t.isleHalf(u), m = t.isleMid(u); sum += b - a; n++; tight = Math.min(tight, h ? Math.max(m - h - a, b - m - h) : b - a); } }
+      return { name: t.SITES[site].name, wide: sum / n / 333.9, tight }; // 333.9: gemessener Mittelwert der alten Schlucht mit denselben Flügen
+    }, site);
+    expect(r.name).toBe(name); expect(r.wide).toBeGreaterThanOrEqual(1.145); expect(r.wide).toBeLessThanOrEqual(1.205); expect(r.tight).toBeGreaterThan(90);
+  });
+  test('Kein Gegner springt oder steckt im Fels', async ({ page }) => {
+    await open(page);
+    const r = await page.evaluate(site => {
+      const out = [], kinds = new Set();
+      for (let k = 0; k < 4; k++) { reseed(900 + k); t.go({ practice: 'canyon', site }); let old = new Map();
+        run(50, 60, i => { const d = t.dive; if (d.phase === 'boss') return false; d.inv = 1; d.hull = 3; d.dragX = Math.max(-6, Math.min(6, t.isleMid(d.u + 60) + (i % 600 < 300 ? -110 : 110) - d.v)); const now = new Map();
+          for (const e of d.foes) if (!(e.t < 0) && e.u < d.cam + t.view().L && e.u > d.cam) { kinds.add(e.kind); now.set(e, [e.u - d.cam, e.v]); const o = old.get(e), q = o && Math.hypot(now.get(e)[0] - o[0], e.v - o[1]); if (q > (e.kind === 'snapper' ? 32 : 19)) out.push(`${e.kind} springt ${Math.round(q)}`); if (['jelly', 'prism', 'hunter', 'boulder', 'pod', 'mine'].includes(e.kind) && t.solid(e.u, e.v, -4)) out.push(`${e.kind} im Fels`); }
+          old = now; return out.length < 5; }); }
+      return { out, kinds: [...kinds].sort() };
+    }, site);
+    expect(r.out).toEqual([]);
+    expect(r.kinds).toEqual([['drill', 'hunter', 'mine', 'swarm', 'turret'], ['jelly', 'puff', 'shroom', 'spore', 'swarm'], ['boulder', 'chunk', 'lens', 'prism', 'swarm'], ['crawler', 'pod', 'snapper', 'swarm']][site]);
+  });
+});
+test('Kein Geschoss fliegt durch die neuen Gegner', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => {
+    const out = []; for (const [site, kinds] of [[1, ['shroom', 'jelly', 'puff']], [2, ['boulder', 'chunk', 'lens']], [3, ['crawler', 'pod']]]) { const d = canyon(site); d.seed = 0;
+      for (const weapon of ['pulse', 'rocket', 'bounce', 'scatter', 'arc']) for (const kind of kinds) for (let i = 0; i < 8; i++) {
+        const s = d.u - d.cam + 180 + i * 4.3, u = d.cam + s, v = t.mid(u), e = { kind, r: t.T.canyon.foes[kind].r, hp: 50, t: 3, a: Math.PI, flash: -1, aim: 0, ph: 0, id: 'x', i: 0, cool: 99, s, q: 100, vv: 0, f: 0, p: t.view().L + 40 - s, end: v, seed: 1, u, v };
+        Object.assign(d, { foes: [e], bolts: [], shots: [], blasts: [], weapon, power: 1, v, roll: 0, dragX: 0, dragY: 0, phase: 'in', t: 0, swarms: { x: { size: 99, killed: 0 } } });
+        t.fireWeapon(); run(.7, 30, () => { Object.assign(d, { t: 0, inv: 1, shots: [], v }); e.v = v; e.fuse = 0; return e.hp === 50; }); if (e.hp === 50) out.push(`${weapon} → ${kind} (${i})`);
+      } }
+    return out;
+  })).toEqual([]);
+});
+test('Prisma: geschlossen unverwundbar, offen nicht, die Druckwelle geht immer durch', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => { const d = canyon(2); t.spawn({ kind: 'prism' }); const e = d.foes[0], out = []; for (const [gape, force] of [[0, false], [1, false], [0, true]]) { e.gape = gape; const hp = e.hp; t.hitFoe(e, 1, false, force); out.push(hp - e.hp); } return out; })).toEqual([0, 1, 1]);
+});
+test('Frostlinse: Nur der leuchtende Strahl trifft, die Vorwarnung nicht', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => { const go = x => { const d = canyon(2); d.phase = 'run'; d.dragX = d.dragY = 0; d.foes = [{ kind: 'lens', r: 20, hp: 5, t: 1, a: 0, flash: -1, aim: 0, beam: 0, cool: 9, side: 1, u: d.u, v: d.v + 150, end: d.v - 150, ...x }]; if (x.off) d.foes[0].u += x.off; const n = d.hull; t.step(1e-6); return n - d.hull; }; return [go({ beam: .5 }), go({ aim: .5 }), go({}), go({ beam: .5, off: 40 })]; })).toEqual([1, 0, 0, 0]);
+});
+test('Jedes Level führt in eine andere Schlucht, jedes neue Spiel beginnt mit der nächsten', async ({ page }) => {
+  await open(page);
+  const r = await page.evaluate(() => { const level = [1, 4, 7, 10].map(wave => { t.tour = 0; t.go({ wave }); t.mode = 'over'; return t.site; }), first = [0, 0, 0, 0].map(() => { t.go(); t.mode = 'over'; return t.site; }); return [new Set(level).size, new Set(first).size]; });
+  expect(r).toEqual([4, 4]);
 });
 
 // ---------- Endgegner ----------
@@ -167,7 +218,7 @@ test('Zufallsflug durch alle Bereiche: keine Fehler, keine ungültigen Werte', a
   const errors = await open(page);
   const bad = await page.evaluate(() => {
     const out = [], check = (o, name, depth = 0) => { if (!o || depth > 3) return; for (const k in o) { const v = o[k]; if (typeof v === 'number' && Number.isNaN(v)) out.push(name + '.' + k); else if (v && typeof v === 'object' && !(v instanceof Set)) check(v, name + '.' + k, depth + 1); } };
-    for (let k = 0; k < 8; k++) { reseed(500 + k); t.go([undefined, { practice: 'canyon' }, { practice: 'keeper' }, { wave: 3, boss: true }][k % 4]);
+    for (let k = 0; k < 16; k++) { reseed(500 + k); t.go([undefined, { practice: 'canyon', site: k >> 2 }, { practice: 'keeper', site: k >> 2 }, { wave: 3, boss: true }][k % 4]);
       run(40, k % 2 ? 30 : 60, i => { if (t.mode !== 'play') return false; for (const c of ['ArrowUp', 'ArrowLeft', 'ArrowRight', 'Space']) if (Math.random() < .04) t.keys[c] = !t.keys[c]; if (Math.random() < .005) { t.gems = 8; t.firePulse(); } if (Math.random() < .005) t.raiseGuard(); if (t.dive) { t.dive.dragX = (Math.random() - .5) * 50; if (Math.random() < .7) t.dive.inv = 1; } else if (Math.random() < .8) t.ship.shield = 1; if (i % 60 === 0) { check(t.ship, 'Schiff'); check(t.dive, 'Schlucht'); check(t.boss, 'Endgegner'); t.draw(); } return out.length < 5; }); t.mode = 'menu'; }
     return out;
   });

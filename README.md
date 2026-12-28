@@ -1,6 +1,17 @@
 # Splitterfeld
 
-Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln, mit der Druckwelle Kettenreaktionen auslösen. In jedem Level kann das Schiff auf einem markierten Asteroiden landen und dessen Schlucht räumen. Dort gibt es sechs Waffen: Puls, Streuer, Laser, Raketen, Blitz und Abpraller. Am Ende wartet der Wächter: Sein Kern ist erst verwundbar, wenn alle sechs Segmente zerstört sind. Nach je drei Runden wartet ein Endgegner aus einzeln zerstörbaren Segmenten.
+Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln, mit der Druckwelle Kettenreaktionen auslösen. In jedem Level kann das Schiff auf einem markierten Asteroiden landen und dessen Schlucht räumen. Es gibt vier Schluchten, jede mit eigenem Gelände, eigenen Pflanzen und Gegnern. Dort gibt es sechs Waffen: Puls, Streuer, Laser, Raketen, Blitz und Abpraller. Am Ende wartet der Wächter: Sein Kern ist erst verwundbar, wenn alle sechs Segmente zerstört sind. Nach je drei Runden wartet ein Endgegner aus einzeln zerstörbaren Segmenten.
+
+## Schluchten
+
+| | Gelände | Pflanzen | Gegner |
+|---|---|---|---|
+| Dornenkluft | zackig, lange Felsinseln, Steinbögen | Agaven, Kakteen, Dornbüsche | Schwärme, Geschütze, Jäger, Bohrer, Minen |
+| Pilzgrotte | runde Kammern mit Säulen, dazwischen Engstellen | Leuchtpilze, Hexenringe, Fühlerkorallen | Sporenfalter, Pilzwerfer, Quallen, Blähsporen |
+| Frostspalte | lange Geraden mit Knicken, versetzte Eispfeiler | Schneetannen, Eisfarne, Frostblumen | Eisdolche, Frostlinsen, Prismen, Eisbrocken |
+| Lianental | Schlangenlinie über einem Bach, Bauminseln | Palmen, Farne, Riesenblätter, Lianen | Wespen, Schnapper, Raupen, Samenkapseln |
+
+Jedes Level führt in eine andere Schlucht, jedes neue Spiel beginnt mit der nächsten. Neue Schluchten kommen in `game.js` in `SITES` und `PLANTS` dazu.
 
 ## Steuerung
 
@@ -48,7 +59,7 @@ npm test
 | Testset | Prüft | Einzeln starten |
 |---|---|---|
 | `tests/darstellung.spec.js` | Ränder, Kamera-Aussparung, Home-Balken, Überlappungen, Drehen, Vollbild auf elf Bildschirmgrössen | `npm run test:darstellung` |
-| `tests/kollision.spec.js` | Treffer und Beinahe-Treffer, Durchfliegen bei 30 und 60 Bildern pro Sekunde, Felswände, Endgegner | `npm run test:kollision` |
+| `tests/kollision.spec.js` | Treffer und Beinahe-Treffer, Durchfliegen bei 30 und 60 Bildern pro Sekunde, Felswände, Breite der vier Schluchten, Endgegner | `npm run test:kollision` |
 | `tests/ton.spec.js` | Unterbrechungen, Tonsalven, Knacken, Lautstärke, passender Ton je Ereignis | `npm run test:ton` |
 
 Die Tests laden das unveränderte Spiel und ergänzen nur im Speicher einen Zugang zu den inneren Werten (`tests/hilfe.js`). Neue Gegner, Waffen oder Töne gehören in das jeweilige Set.

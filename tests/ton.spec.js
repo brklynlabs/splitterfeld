@@ -98,7 +98,7 @@ test('Ganze Spielrunden: Tonhöhe, Lautstärke, Dauer und Dichte im Rahmen', asy
   await start(page);
   const r = await page.evaluate(() => {
     const strange = [], peak = {};
-    for (const [k, from] of [undefined, { wave: 7 }, { practice: 'canyon' }, { practice: 'keeper' }, { wave: 3, boss: true }, { wave: 6, boss: true }, { wave: 9, boss: true }].entries()) {
+    for (const [k, from] of [undefined, { wave: 7 }, { practice: 'canyon' }, { practice: 'canyon', site: 1 }, { practice: 'canyon', site: 2 }, { practice: 'canyon', site: 3 }, { practice: 'keeper' }, { wave: 3, boss: true }, { wave: 6, boss: true }, { wave: 9, boss: true }].entries()) {
       reseed(900 + k); t.mode = 'menu'; audio.sounds.length = 0; t.go(from); t.keys.Space = true;
       run(45, 60, () => { if (t.mode !== 'play') return false; t.keys.ArrowLeft = Math.random() < .5; if (t.dive) { t.dive.dragX = (Math.random() - .5) * 60; t.dive.inv = 1; } else t.ship.shield = 1; if (Math.random() < .003) { t.gems = 8; t.firePulse(); } if (Math.random() < .003) t.raiseGuard(); });
       const s = audio.sounds; for (const q of s) if (!(q.from >= 25 && q.from <= 2000 && q.to >= 20 && q.to <= 2000 && q.vol > 0 && q.vol <= .3 && q.len >= .03 && q.len <= 1.3 && q.end <= .002)) strange.push(q);
