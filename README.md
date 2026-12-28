@@ -34,3 +34,21 @@ Dann `http://localhost:8000` öffnen.
 ## Datenschutz und Sicherheit
 
 Das Spiel lädt nichts von fremden Servern und überträgt keine Daten. Rekord, erreichtes Level und Toneinstellung liegen nur im `localStorage` des Browsers. Eine Content Security Policy erlaubt ausschliesslich eigene Dateien.
+
+## Tests
+
+GitHub führt die Tests bei jedem Push aus, in Chromium und in WebKit (Engine von Safari). Lokal:
+
+```
+npm install
+npx playwright install chromium webkit
+npm test
+```
+
+| Testset | Prüft | Einzeln starten |
+|---|---|---|
+| `tests/darstellung.spec.js` | Ränder, Kamera-Aussparung, Home-Balken, Überlappungen, Drehen, Vollbild auf elf Bildschirmgrössen | `npm run test:darstellung` |
+| `tests/kollision.spec.js` | Treffer und Beinahe-Treffer, Durchfliegen bei 30 und 60 Bildern pro Sekunde, Felswände, Endgegner | `npm run test:kollision` |
+| `tests/ton.spec.js` | Unterbrechungen, Tonsalven, Knacken, Lautstärke, passender Ton je Ereignis | `npm run test:ton` |
+
+Die Tests laden das unveränderte Spiel und ergänzen nur im Speicher einen Zugang zu den inneren Werten (`tests/hilfe.js`). Neue Gegner, Waffen oder Töne gehören in das jeweilige Set.

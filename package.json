@@ -1,0 +1,12 @@
+{
+  "name": "splitterfeld-tests",
+  "private": true,
+  "description": "Nur für die Tests. Das Spiel selbst braucht keine Pakete.",
+  "scripts": {
+    "test": "playwright test",
+    "test:darstellung": "playwright test darstellung",
+    "test:kollision": "playwright test kollision",
+    "test:ton": "playwright test ton"
+  },
+  "devDependencies": { "@playwright/test": "1.63.0" }
+}
