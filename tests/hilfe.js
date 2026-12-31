@@ -10,7 +10,7 @@ const names = `T W H S mode score nextLife wave lives gems ship rocks shots crys
   iso boss bossOver practice safe quality ac out muted port dive bar canFull keys stick cv g WEAPONS EXTRAS ACROSS SKIES shake
   step effects draw hud frame resize go pause menu gameOver release newShip makeRock makePort startBoss endScene hitPart bossOpen crash breakRock
   takeGem takeExtra raiseGuard firePulse killDrone hitGunner delta sound wakeAudio wall mid half isleHalf solid view onScreen spawn hurt hitFoe hitKeeper
-  segsLeft fireWeapon dropModule takeDrop flying placeParts`.split(/\s+/);
+  segsLeft fireWeapon dropModule takeDrop flying placeParts site tour SITES isleMid stepFoe lane`.split(/\s+/);
 
 function script() {
   const source = fs.readFileSync(path.join(root, 'game.js'), 'utf8'), end = source.lastIndexOf('}');
@@ -58,7 +58,7 @@ function tools() {
     return seconds;
   };
   window.emptySpace = () => { t.go(); Object.assign(t, { rocks: [], drones: [], gunners: [], enemyShots: [], shots: [], crystals: [], pickups: [], port: null }); Object.assign(t.ship, { x: t.W / 2, y: t.H / 2, vx: 0, vy: 0, a: 0, shield: 0 }); t.mode = 'play'; };
-  window.canyon = () => { t.go({ practice: 'canyon' }); run(1.5); const d = t.dive; d.events = []; d.foes = []; d.shots = []; d.bolts = []; d.isles = []; d.inv = 0; d.drops = []; return d; };
+  window.canyon = (site = 0) => { t.go({ practice: 'canyon', site }); run(1.5); const d = t.dive; d.events = []; d.foes = []; d.shots = []; d.bolts = []; d.isles = []; d.inv = 0; d.drops = []; return d; };
   window.keeper = () => { t.go({ practice: 'keeper' }); run(8, 60, () => { t.dive.inv = 1; return !(t.dive.boss?.t > 2.1); }); const d = t.dive; d.foes = []; d.shots = []; d.inv = 0; return d; };
   const points = n => { t.score = n; t.nextLife = 1e9; }; // ohne Extraschiffe für geschenkte Punkte
   window.scenes = {
@@ -68,6 +68,7 @@ function tools() {
     'Auftritt des Endgegners': () => { t.go({ wave: 3, boss: true, practice: true }); run(1.8); },
     'Endgegner': () => { t.go({ wave: 6, boss: true, practice: true }); run(1.8); t.endScene(); run(1.5); points(123456); },
     'Schlucht': () => { t.go({ practice: 'canyon' }); run(3); points(98765); t.dive.weapon = 'bounce'; t.dive.power = 4; t.dive.chain = 99; },
+    ...Object.fromEntries(['Dornenkluft', 'Pilzgrotte', 'Frostspalte', 'Lianental'].map((name, site) => [name, () => { t.go({ practice: 'canyon', site }); run(9, 60, () => { t.dive.inv = 1; t.dive.hull = 3; }); points(98765); }])),
     'Wächter': () => { keeper(); points(98765); t.dive.weapon = 'bounce'; t.dive.power = 4; },
     'Pause': () => { t.go(); run(.5); t.pause(); },
     'Spielende': () => { t.go(); run(.5); points(123456); t.lives = 0; t.gameOver(); }

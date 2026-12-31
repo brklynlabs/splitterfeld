@@ -15,7 +15,7 @@ const devices = {
   'Computer': { size: [1440, 900], touch: false },
   'breiter Monitor': { size: [2560, 1080], touch: false }
 };
-const scenes = ['Menü', 'Weltraum', 'Weltraum mit allen Extras', 'Auftritt des Endgegners', 'Endgegner', 'Schlucht', 'Wächter', 'Pause', 'Spielende'];
+const scenes = ['Menü', 'Weltraum', 'Weltraum mit allen Extras', 'Auftritt des Endgegners', 'Endgegner', 'Schlucht', 'Pilzgrotte', 'Frostspalte', 'Lianental', 'Wächter', 'Pause', 'Spielende'];
 
 // Zeichnet ein Bild und liefert alles, was am Rand schiefgehen kann, als lesbare Liste
 async function problems(page) {
@@ -101,7 +101,7 @@ test('Aussparungen ändern sich ohne neue Bildschirmgrösse', async ({ page }) =
 
 test('Geringere Auflösung bei Ruckeln lässt keinen Rand frei', async ({ page }) => {
   await open(page, { size: [393, 852], inset: { t: 59, b: 34 } });
-  for (const quality of [.75, .5]) for (const scene of ['Weltraum', 'Endgegner', 'Schlucht']) {
+  for (const quality of [.75, .5]) for (const scene of ['Weltraum', 'Endgegner', 'Schlucht', 'Pilzgrotte', 'Frostspalte', 'Lianental']) {
     await page.evaluate(([s, q]) => { t.mode = 'menu'; scenes[s](); t.quality = q; t.resize(); }, [scene, quality]);
     expect(await problems(page), `${scene} bei ${quality}`).toEqual([]);
   }
