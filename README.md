@@ -13,6 +13,19 @@ Arcade-Weltraumspiel für Handy und Browser. Felsen zerlegen, Kristalle sammeln,
 
 Jedes Level führt in eine andere Schlucht, jedes neue Spiel beginnt mit der nächsten. Neue Schluchten kommen in `game.js` in `SITES` und `PLANTS` dazu.
 
+## Werft
+
+Nach jedem Endgegner lassen sich vier Module in je drei Stufen ausbauen. Stufe I kostet 1 Kern, II kostet 2, III kostet 3. Der Ausbau gilt für das laufende Spiel.
+
+| Modul | I | II | III |
+|---|---|---|---|
+| Schild | lädt in 25 statt 30 s | hält 9 statt 7 s | lädt in 20 s, rammt Felsen |
+| Antrieb | Tempo +8 % | +16 % | +24 % |
+| Waffen | feuert schneller | Doppellauf | durchschlägt einen Felsen |
+| Dämpfer | halbes Tempo nach 0,6 statt 1,3 s ohne Schub | 0,4 s | 0,25 s |
+
+Kerne gibt es für Endgegner (2), den Wächter (2) und je 20 Kristalle bei voller Druckwelle (1). Wer ab einem höheren Level startet, bekommt die Kerne der übersprungenen Endgegner. Der Dämpfer lässt sich in der Werft und in der Pause abschalten. Waffen erhöhen auch die Startstufe in der Schlucht, Antrieb und Dämpfer wirken dort nicht. Preise stehen in `game.js` in `T.yard`, Werte in `MODS`.
+
 ## Steuerung
 
 | | Handy | Tastatur |
@@ -23,6 +36,7 @@ Jedes Level führt in eine andere Schlucht, jedes neue Spiel beginnt mit der nä
 | Schutzschild (7 s Wirkung, danach 30 s Ladezeit) | Knopf «Schild» | C |
 | Landen | über dem Landeplatz loslassen | über dem Landeplatz keinen Schub geben |
 | In der Schlucht | ziehen, Feuer läuft von selbst | Pfeile oder WASD in alle Richtungen, Leertaste |
+| Werft | Karte antippen, «Weiterfliegen» | 1 bis 4, Enter |
 | Pause | Knopf «Pause» | P oder Esc |
 
 Endgegner, Schlucht und Wächter lassen sich im Menü einzeln üben. Übungen zählen nicht für den Rekord.
@@ -61,5 +75,6 @@ npm test
 | `tests/darstellung.spec.js` | Ränder, Kamera-Aussparung, Home-Balken, Überlappungen, Drehen, Vollbild auf elf Bildschirmgrössen | `npm run test:darstellung` |
 | `tests/kollision.spec.js` | Treffer und Beinahe-Treffer, Durchfliegen bei 30 und 60 Bildern pro Sekunde, Felswände, Breite der vier Schluchten, Endgegner | `npm run test:kollision` |
 | `tests/ton.spec.js` | Unterbrechungen, Tonsalven, Knacken, Lautstärke, passender Ton je Ereignis | `npm run test:ton` |
+| `tests/werft.spec.js` | Preise, Kerne, Wirkung jeder Stufe, Ablauf nach dem Endgegner | `npm run test:werft` |
 
 Die Tests laden das unveränderte Spiel und ergänzen nur im Speicher einen Zugang zu den inneren Werten (`tests/hilfe.js`). Neue Gegner, Waffen oder Töne gehören in das jeweilige Set.

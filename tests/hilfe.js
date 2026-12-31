@@ -9,7 +9,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const names = `T W H S mode score nextLife wave lives gems ship rocks shots crystals drones gunners enemyShots pickups fx rings notes respawn guard guardLoad
   iso boss bossOver practice safe quality ac out muted port dive bar canFull keys stick cv g WEAPONS EXTRAS ACROSS SKIES shake
   step effects draw hud frame resize go pause menu gameOver release newShip makeRock makePort startBoss endScene hitPart bossOpen crash breakRock
-  takeGem takeExtra raiseGuard firePulse killDrone hitGunner delta sound wakeAudio wall mid half isleHalf solid view onScreen spawn hurt hitFoe hitKeeper
+  takeGem takeExtra raiseGuard firePulse killDrone hitGunner delta sound wakeAudio cores spare mods damperOn yard MODS gear openYard leaveYard buy wall mid half isleHalf solid view onScreen spawn hurt hitFoe hitKeeper
   segsLeft fireWeapon dropModule takeDrop flying placeParts site tour SITES isleMid stepFoe lane`.split(/\s+/);
 
 function script() {
@@ -70,6 +70,8 @@ function tools() {
     'Schlucht': () => { t.go({ practice: 'canyon' }); run(3); points(98765); t.dive.weapon = 'bounce'; t.dive.power = 4; t.dive.chain = 99; },
     ...Object.fromEntries(['Dornenkluft', 'Pilzgrotte', 'Frostspalte', 'Lianental'].map((name, site) => [name, () => { t.go({ practice: 'canyon', site }); run(9, 60, () => { t.dive.inv = 1; t.dive.hull = 3; }); points(98765); }])),
     'Wächter': () => { keeper(); points(98765); t.dive.weapon = 'bounce'; t.dive.power = 4; },
+    'Werft': () => { t.go({ wave: 4, cores: 7, mods: { guns: 3, drive: 2, damper: 1 } }); run(.3); t.openYard(); t.yard.at = -1e9; t.buy('drive'); points(123456); },
+    'Pause mit Ausbau': () => { t.go({ cores: 12, mods: { damper: 2 } }); run(.5); t.pause(); },
     'Pause': () => { t.go(); run(.5); t.pause(); },
     'Spielende': () => { t.go(); run(.5); points(123456); t.lives = 0; t.gameOver(); }
   };

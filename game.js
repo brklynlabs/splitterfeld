@@ -12,6 +12,7 @@ const T = {
   bossSpeed: 75, bossFire: 1.35, segmentPoints: 150, bossPoints: 2000,
   guardTime: 7, guardCharge: 30, guardRadius: 32, // Schild: Wirkdauer und Ladezeit in Sekunden
   lives: 3, extraLife: 10000, shieldTime: 2.5,
+  yard: { boss: 2, keeper: 2, gems: 20, cost: [1, 2, 3] }, // Kerne je Endgegner und Wächter, überzählige Kristalle je Kern, Preis je Stufe
   droneFromWave: 3, droneSpeed: 105, dronePoints: 250,
   gunnerFromWave: 2, gunnerSpeed: 85, gunnerHits: 3, gunnerPoints: 500, gunnerRange: 260,
   gunnerDelay: [1.8, 3], gunnerAim: 0.65, gunnerSpread: 0.07, enemyShotSpeed: 235, enemyShotLife: 2.6,
@@ -36,6 +37,14 @@ const EXTRAS = {
   pierce: { name: 'Durchschlag', color: '#d8f25a' },
   shield: { name: 'Schutzschild', color: '#8fc7ff' }
 };
+// Werft: Werte je Stufe I bis III. Ohne Ausbau gilt der gleichnamige Wert aus T
+const MODS = {
+  guard: { name: 'Schild', color: '#8fc7ff', steps: ['Lädt in 25 statt 30 s', 'Hält 9 statt 7 s', 'Lädt in 20 s, rammt Felsen'], guardCharge: [25, 25, 20], guardTime: [7, 9, 9] },
+  drive: { name: 'Antrieb', color: '#ff8a70', steps: ['Tempo +8 %, mehr Schub', 'Tempo +16 %, mehr Schub', 'Tempo +24 %, mehr Schub'], thrust: [480, 530, 580], maxSpeed: [465, 500, 535] },
+  guns: { name: 'Waffen', color: '#ee9a68', steps: ['Feuert schneller', 'Doppellauf', 'Durchschlägt einen Felsen'], fireDelay: [.145, .2, .2], canyonPower: [2, 2, 3] },
+  // Der Doppellauf feuert langsamer als Stufe I, bringt aber rund die Hälfte mehr Schüsse. Mit voller Kadenz halbierte er jeden Endgegner
+  damper: { name: 'Dämpfer', color: '#7fe3d6', steps: ['Bremst ohne Schub doppelt so schnell', 'Bremst ohne Schub dreimal so schnell', 'Steht ohne Schub fast sofort'], coast: [1.1, 1.8, 2.8] } // T.drag gilt weiter unter Schub, sonst sänke das Höchsttempo
+};
 const BOSSES = ['Gliederwurm', 'Ringfestung', 'Krake'];
 const BOSS_LINES = ['Acht Segmente, kein Rückgrat', 'Neun Mauern, null Gastfreundschaft', 'Vier Arme, keine Umarmung'];
 const BOSS_CARDS = ['#ff5c7a', '#fff1da', '#7fe3d6'];
@@ -54,6 +63,8 @@ let W = 800, H = 800, S = 1, stars = [];
 let mode = 'menu', score = 0, wave = 0, lives = T.lives, gems = 0, nextLife = T.extraLife;
 let ship, rocks = [], shots = [], crystals = [], drones = [], gunners = [], enemyShots = [], pickups = [], fx = {}, bits = [], rings = [], notes = [];
 let shake = 0, pauseWave = 0, droneTimer = 0, gunnerTimer = 0, respawn = 0, chain = 0, chainOn = false;
+let cores = 0, spare = 0, mods = {}, damperOn = true, yard = null; // Werft: Kerne, überzählige Kristalle, Stufe je Modul, offener Besuch
+const gear = (mod, key) => mods[mod] ? MODS[mod][key][mods[mod] - 1] : T[key];
 let guard = 0, guardLoad = 1; // Schild: Restzeit und Ladestand (0 bis 1)
 let iso = false, tilt = 0, q = 0, M = [1, 0, 0, 1], boss = null, bossOver = 0, practice = false, reached = 1, clock = 0;
 const levelOf = w => Math.max(1, Math.ceil(w / T.roundsPerLevel));
@@ -190,6 +201,8 @@ function newGame(from) {
   score = int(from?.score, 0, 1e9); wave = int(from?.wave, 1, 2997) - 1; lives = int(from?.lives ?? T.lives, 1, 99);
   gems = int(from?.gems, 0, T.gemsForPulse); nextLife = (Math.floor(score / T.extraLife) + 1) * T.extraLife;
   rocks = []; shots = []; crystals = []; drones = []; gunners = []; enemyShots = []; pickups = []; fx = {}; bits = []; rings = []; notes = [];
+  cores = int(from?.cores, 0, 999); spare = int(from?.spare, 0, T.yard.gems - 1); mods = {}; yard = null;
+  for (const k in MODS) mods[k] = int(from?.mods?.[k], 0, 3);
   respawn = 0; pauseWave = 0; chain = 0; chainOn = false; guard = 0; guardLoad = 1; ship = newShip();
   if (inCanyon()) { wave++; site = int(from.site ?? (practice === 'keeper' ? site + 1 : 0), 0, 99) % SITES.length; startDive(); } else if (from?.boss) { wave++; startBoss(); } else startWave();
 }
@@ -298,6 +311,7 @@ function hitPart(p, damage) {
     shake = 18; enemyShots = []; bossOver = 2.4; lives++;
     addScore(T.bossPoints * boss.level); sound('triangle', 220, 880, 1, .2);
     notes.push({ x: W / 2, y: H * .3, text: 'Besiegt', t: 2.2, big: true }, { x: W / 2, y: H * .3 + 44, text: `+${T.bossPoints * boss.level} und ein Schiff`, t: 2.2, fixed: true });
+    earn(T.yard.boss, H * .3 + 72);
     return;
   }
   addScore(T.segmentPoints, p.x, p.y, '+' + T.segmentPoints);
@@ -457,7 +471,7 @@ function startDive() {
   dive = {
     phase: practice ? 'in' : 'land', t: 0, seed, lvl, grow: 1 + (Math.min(lvl, 10) - 1) * C.growth, cam: 0, speed: C.speed + Math.min(lvl, 10) * C.speedUp,
     events, isles, foes: [], bolts: [], shots: [], drops: [], bits: [], blasts: [], swarms: {}, boss: null, clean: true, dragX: 0, dragY: 0,
-    hull: C.hull, weapon: 'pulse', power: 1, bag: [], arcs: [], beam: null, muzzle: 0, inv: 0, heat: 0, chain: 0, cool: 0, u: 0, v: ACROSS / 2, du: 0, dv: 0, roll: 0
+    hull: C.hull, weapon: 'pulse', power: mods.guns ? gear('guns', 'canyonPower') : 1, bag: [], arcs: [], beam: null, muzzle: 0, inv: 0, heat: 0, chain: 0, cool: 0, u: 0, v: ACROSS / 2, du: 0, dv: 0, roll: 0
   };
   dive.u = view().L * .3;
   sound('sine', 700, 160, 1.1, .16);
@@ -764,6 +778,7 @@ function hitKeeper(part, damage, quiet) {
   if (dive.clean) addScore(T.canyon.cleanPoints);
   notes = [{ x: W / 2, y: H * .3, text: 'Schlucht geräumt', t: 2.6, big: true }, { x: W / 2, y: H * .3 + 34, text: `+${n} und volle Druckwelle`, t: 2.6, fixed: true }];
   if (dive.clean) notes.push({ x: W / 2, y: H * .3 + 62, text: `Ohne Treffer +${T.canyon.cleanPoints}`, t: 2.6, fixed: true });
+  earn(T.yard.keeper, H * .3 + (dive.clean ? 90 : 62));
   sound('triangle', 220, 880, 1, .2);
 }
 let lastBang = 0;
@@ -1459,7 +1474,7 @@ function takeExtra(p) {
 }
 function raiseGuard() {
   if (mode !== 'play' || boss?.scene || respawn || guard > 0 || guardLoad < 1 || dive && !flying()) return;
-  guard = T.guardTime; guardLoad = 0; ship.shield = Math.max(ship.shield, guard);
+  guard = gear('guard', 'guardTime'); guardLoad = 0; ship.shield = Math.max(ship.shield, guard);
   if (dive) puff(dive.u, dive.v, '#8fc7ff', 16, 220); else burst(ship.x, ship.y, '#8fc7ff', 16, 200);
   sound('sine', 260, 780, .35, .16);
 }
@@ -1469,7 +1484,7 @@ function stepGuard(dt) {
     guard = Math.max(0, guard - dt);
     if (!guard) sound('sine', 520, 180, .3, .12);
   } else if (guardLoad < 1) {
-    guardLoad = Math.min(1, guardLoad + dt / T.guardCharge);
+    guardLoad = Math.min(1, guardLoad + dt / gear('guard', 'guardCharge'));
     if (guardLoad === 1) sound('sine', 440, 660, .2, .1);
   }
 }
@@ -1541,8 +1556,38 @@ function stepGunner(e, dt) {
 }
 function takeGem(x, y) {
   addScore(10);
+  if (gems >= T.gemsForPulse && !practice && ++spare >= T.yard.gems) { spare = 0; cores++; notes.push({ x, y: y - 34, text: '+1 Kern', t: 1.4 }); sound('triangle', 392, 1175, .35, .14); return; }
   if (gems < T.gemsForPulse && ++gems === T.gemsForPulse) { notes.push({ x, y: y - 34, text: 'Druckwelle bereit', t: 1.2 }); sound('sine', 520, 1040, .3, .14); }
   else sound('sine', 700 + gems * 60, 900 + gems * 60, .1, .09);
+}
+// ---------- Werft ----------
+function earn(n, y) { if (practice) return; cores += n; notes.push({ x: W / 2, y, text: `+${n} Kerne für die Werft`, t: 2.4, fixed: true }); }
+const price = k => T.yard.cost[mods[k]]; // undefined: voll ausgebaut
+const maxed = () => Object.keys(MODS).every(k => mods[k] >= 3);
+// next startet die nächste Runde. Beim Einstieg in ein höheres Level läuft sie schon
+function openYard(next) {
+  release(); yard = { next, cores, mods: { ...mods } }; mode = 'yard'; $('menu').hidden = true; $('yard').hidden = false; $('yard').scrollTop = 0;
+  showYard(); yard.at = performance.now(); $('yard').focus();
+}
+function showYard() {
+  $('cores').textContent = `${cores} ${cores === 1 ? 'Kern' : 'Kerne'} frei`;
+  for (const k in MODS) {
+    const e = document.querySelector(`[data-mod="${k}"]`), n = mods[k], cost = price(k), [name, pips, step, tag] = e.children;
+    name.textContent = MODS[k].name; pips.className = 'pips n' + n; step.textContent = n < 3 ? MODS[k].steps[n] : 'Voll ausgebaut';
+    tag.textContent = cost ? `${cost} ${cost === 1 ? 'Kern' : 'Kerne'}` : 'Stufe III'; e.disabled = !cost || cost > cores; e.classList.toggle('done', !cost);
+    e.setAttribute('aria-label', `${name.textContent}, Stufe ${n} von 3. ${step.textContent}. ${tag.textContent}`);
+  }
+  $('undo').hidden = cores === yard.cores; showDamper();
+}
+function showDamper() { for (const e of document.querySelectorAll('.damper')) { e.hidden = !mods.damper || e.id === 'damper2' && mode !== 'pause'; e.textContent = 'Dämpfer ' + (damperOn ? 'an' : 'aus'); e.setAttribute('aria-pressed', damperOn); } }
+const early = () => performance.now() - yard.at < 350; // ein Finger, der noch vom Feuern kommt, kauft nichts
+function buy(k) {
+  if (mode !== 'yard' || early() || !(price(k) <= cores)) return;
+  cores -= price(k); mods[k]++; sound('triangle', 330, 990, .3, .14); showYard();
+}
+function leaveYard() {
+  if (mode !== 'yard' || early()) return;
+  const { next } = yard; yard = null; mode = 'play'; $('yard').hidden = true; next?.(); ship.shield = Math.max(ship.shield, 2); cv.focus();
 }
 function killDrone(e) {
   if (e.dead) return;
@@ -1571,15 +1616,16 @@ function readInput(dt) {
     if (len > 34) push = Math.min(1, (len - 24) / 36);
   }
   ship.burn = push > 0;
-  ship.vx += Math.cos(ship.a) * T.thrust * push * dt; ship.vy += Math.sin(ship.a) * T.thrust * push * dt;
-  const f = Math.exp(-T.drag * dt), v = Math.hypot(ship.vx, ship.vy), cap = v > T.maxSpeed ? T.maxSpeed / v : 1;
+  const thrust = gear('drive', 'thrust') * push * dt, top = gear('drive', 'maxSpeed'), drag = push || !mods.damper || !damperOn ? T.drag : gear('damper', 'coast');
+  ship.vx += Math.cos(ship.a) * thrust; ship.vy += Math.sin(ship.a) * thrust;
+  const f = Math.exp(-drag * dt), v = Math.hypot(ship.vx, ship.vy), cap = v > top ? top / v : 1;
   ship.vx *= f * cap; ship.vy *= f * cap;
   ship.cool -= dt;
   if ((keys.Space || touchFire) && ship.cool <= 0) {
-    ship.cool = T.fireDelay;
+    ship.cool = gear('guns', 'fireDelay');
     for (const o of fx.multi > 0 ? [-T.multiAngle, 0, T.multiAngle] : [0]) {
       const c = Math.cos(ship.a + o), s = Math.sin(ship.a + o);
-      shots.push({ x: ship.x + c * 18, y: ship.y + s * 18, vx: ship.vx * .5 + c * T.shotSpeed, vy: ship.vy * .5 + s * T.shotSpeed, t: T.shotLife, free: true, pierce: fx.pierce > 0, wait: 0 });
+      for (const side of mods.guns > 1 && !o ? [-6, 6] : [0]) shots.push({ x: ship.x + c * 18 - s * side, y: ship.y + s * 18 + c * side, through: mods.guns > 2 ? 1 : 0, vx: ship.vx * .5 + c * T.shotSpeed, vy: ship.vy * .5 + s * T.shotSpeed, t: T.shotLife, free: true, pierce: fx.pierce > 0, wait: 0 });
     }
     sound('square', 760, 220, .09, .045);
   }
@@ -1607,7 +1653,7 @@ function step(dt) {
     if (bossOver && bossOver <= 1 && tilt === 0) {
       iso = false; boss = null; bossOver = 0; wrap(ship);
       if (practice) return gameOver(true);
-      startWave(); ship.shield = Math.max(ship.shield, 2);
+      if (maxed()) { startWave(); ship.shield = Math.max(ship.shield, 2); } else return openYard(startWave);
     } else stepBoss(wd);
   }
   for (const s of shots) { move(s, dt); s.t -= dt; s.wait -= dt; }
@@ -1626,7 +1672,7 @@ function step(dt) {
       burst(s.x, s.y, '#fff1da', 3, 110); hitPart(p, 1);
     }
     for (const k of rocks) if (!k.dead && s.t > 0 && s.wait <= 0 && delta(s, k).d < k.r + 3) {
-      if (s.pierce) s.wait = .07; else s.t = 0; // kurze Pause, sonst trifft der Schuss sofort die eigenen Splitter
+      if (s.pierce || s.through-- > 0) s.wait = .07; else s.t = 0; // kurze Pause, sonst trifft der Schuss sofort die eigenen Splitter
       breakRock(k);
     }
     for (const e of drones) if (!e.dead && s.t > 0 && delta(s, e).d < e.r + 4) { s.t = 0; killDrone(e); }
@@ -1686,6 +1732,8 @@ function step(dt) {
     }
   }
   if (!respawn) {
+    ship.ram = Math.max(0, (ship.ram || 0) - dt);
+    if (guard > 0 && mods.guard > 2 && !ship.ram) { const k = rocks.find(k => !k.dead && delta(ship, k).d < k.r * .9 + T.guardRadius); if (k) { ship.ram = .1; breakRock(k); } } // einzeln, sonst zerfällt alles in einem Bild
     for (const e of gunners) if (!e.dead && !respawn && ship.shield <= 0 && delta(ship, e).d < e.r + ship.r * .7) { hitGunner(e, 9); crash(); }
     if (rocks.some(k => !k.dead && !k.charged && delta(ship, k).d < k.r * .9 + ship.r * .75)) crash();
     for (const e of drones) if (!e.dead && !respawn && delta(ship, e).d < e.r + ship.r * .75 && ship.shield <= 0) { killDrone(e); crash(); }
@@ -1748,11 +1796,14 @@ function badge(kind, R) {
 function drawShip() {
   if (ship.shield > 0 && !guard) { g.strokeStyle = '#7fe3d6'; g.lineWidth = 2.5; g.globalAlpha = .35 + .35 * Math.sin(ship.shield * 12); g.beginPath(); g.arc(0, 0, 26, 0, TAU); g.stroke(); g.globalAlpha = 1; }
   g.rotate(ship.a);
-  if (ship.burn) { shape([[-10, -6], [-rnd(22, 34), 0], [-10, 6]], '#ff5c7a'); shape([[-10, -3], [-rnd(15, 21), 0], [-10, 3]], '#d8f25a'); }
+  const jet = 1 + (mods.drive || 0) * .22; // Ausbau ist am Schiff zu sehen: Flamme, Doppellauf, Bremsdüsen
+  if (ship.burn) { shape([[-10, -6], [-rnd(22, 34) * jet, 0], [-10, 6]], '#ff5c7a'); shape([[-10, -3], [-rnd(15, 21) * jet, 0], [-10, 3]], '#d8f25a'); }
+  if (mods.guns > 1) for (const y of [-6, 6]) shape([[2, y - 1.6], [15, y - 1.6], [15, y + 1.6], [2, y + 1.6]], '#ee9a68');
   shape([[2, -6], [-14, -17], [-10, -3]], '#d9744a'); shape([[2, 6], [-14, 17], [-10, 3]], '#96443a');
   g.fillStyle = '#fff1da'; g.beginPath(); g.moveTo(21, 0); g.quadraticCurveTo(6, -11, -12, -7); g.lineTo(-12, 7); g.quadraticCurveTo(6, 11, 21, 0); g.fill();
   g.fillStyle = '#d3bfa3'; g.beginPath(); g.moveTo(21, 0); g.lineTo(-12, 0); g.lineTo(-12, 7); g.quadraticCurveTo(6, 11, 21, 0); g.fill();
   disc(5, 0, 4.2, '#0f6a70'); disc(6, -1.3, 1.5, '#b8fff2');
+  if (mods.damper) for (const y of [-13, 13]) disc(-11, y, 1.6 + mods.damper * .5, damperOn ? '#7fe3d6' : '#4d6f6c');
 }
 // Prisma mit n Ecken auf der Spielebene, Flächen je nach Lichtrichtung getönt
 function prism(o, r, n, z0, z1, tone, top = r) {
@@ -1998,12 +2049,12 @@ function shipUnderPads() {
 }
 function hud() {
   const near = shipUnderPads();
-  const wait = guard > 0 ? guard : (1 - guardLoad) * T.guardCharge, load = Math.round((guard > 0 ? guard / T.guardTime : guardLoad) * 100);
-  const full = gems >= T.gemsForPulse, now = [load, Math.ceil(wait), guard > 0, score, wave, lives, gems, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth, touchFire, near].join();
+  const wait = guard > 0 ? guard : (1 - guardLoad) * gear('guard', 'guardCharge'), load = Math.round((guard > 0 ? guard / gear('guard', 'guardTime') : guardLoad) * 100);
+  const full = gems >= T.gemsForPulse, now = [load, Math.ceil(wait), guard > 0, score, wave, lives, gems, cores, mode, iso, $('pads').hidden, !!boss?.scene, dive?.phase, cv.clientWidth, touchFire, near].join();
   if (now === shown) return;
   shown = now;
   $('score').textContent = score.toLocaleString('de-CH');
-  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? here().name : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
+  $('info').textContent = wave && mode !== 'menu' ? (iso ? 'Endgegner' : dive ? here().name : `Level ${levelOf(wave)}–${(wave - 1) % T.roundsPerLevel + 1}`) + `\n${Math.max(0, lives)} ${lives === 1 ? 'Schiff' : 'Schiffe'}` + (cores ? ` · ${cores} ${cores === 1 ? 'Kern' : 'Kerne'}` : '') + ($('pads').hidden ? ` · Ladung ${gems}/${T.gemsForPulse} · Schild ${guard > 0 ? 'aktiv ' + Math.ceil(wait) + ' s' : wait ? 'in ' + Math.ceil(wait) + ' s' : 'bereit'}` : '') : best ? 'Rekord ' + best.toLocaleString('de-CH') : '';
   $('pulse').disabled = !full; $('pulse').textContent = full ? 'Zünden' : gems + '/' + T.gemsForPulse;
   $('pulse').style.setProperty('--load', gems / T.gemsForPulse * 100 + '%'); $('pulse').className = full ? '' : 'wait'; $('fire').className = touchFire ? 'on' : '';
   $('guard').style.setProperty('--load', load + '%'); $('guard').textContent = wait ? Math.ceil(wait) + ' s' : 'Schild'; $('guard').className = guard > 0 ? 'on' : wait ? 'wait' : '';
@@ -2016,7 +2067,7 @@ function hud() {
 
 // ---------- Ablauf ----------
 function menu(title, text, button) {
-  $('title').textContent = title; $('text').textContent = text; $('go').textContent = button; $('menu').hidden = false; refreshMore();
+  $('title').textContent = title; $('text').textContent = text; $('go').textContent = button; $('menu').hidden = false; refreshMore(); showDamper();
 }
 function refreshMore() { $('more').hidden = mode === 'pause'; $('cont').hidden = reached < 2; $('cont').textContent = `Ab Level ${reached} starten`; }
 function release() { for (const k in keys) keys[k] = false; stick.id = null; stick.dx = stick.dy = 0; touchFire = false; if (dive) dive.dragX = dive.dragY = 0; }
@@ -2035,7 +2086,12 @@ function go(from) {
   mode = 'play'; $('menu').hidden = true; cv.focus();
 }
 $('go').onclick = () => go();
-$('cont').onclick = () => go({ wave: (reached - 1) * T.roundsPerLevel + 1 });
+// Wer weiter oben einsteigt, bekommt die Kerne der übersprungenen Endgegner
+$('cont').onclick = () => { go({ wave: (reached - 1) * T.roundsPerLevel + 1, cores: (reached - 1) * T.yard.boss }); openYard(); };
+for (const e of document.querySelectorAll('[data-mod]')) e.onclick = () => buy(e.dataset.mod);
+for (const e of document.querySelectorAll('.damper')) e.onclick = () => { damperOn = !damperOn; showDamper(); stale = true; };
+$('undo').onclick = () => { if (mode !== 'yard') return; cores = yard.cores; mods = { ...yard.mods }; showYard(); };
+$('launch').onclick = leaveYard;
 for (const b of document.querySelectorAll('[data-boss]')) b.onclick = () => go({ wave: b.dataset.boss * T.roundsPerLevel, boss: true, practice: true });
 for (const b of document.querySelectorAll('[data-site]')) b.onclick = () => go({ practice: 'canyon', site: b.dataset.site });
 $('keeper').onclick = () => go({ practice: 'keeper' });
@@ -2056,6 +2112,10 @@ muteLabel();
 
 addEventListener('keydown', e => {
   if ((e.code === 'KeyP' && !e.metaKey && !e.ctrlKey) || e.code === 'Escape') return mode === 'pause' ? go() : pause();
+  if (mode === 'yard' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (/^(Digit|Numpad)[1-4]$/.test(e.code)) return buy(Object.keys(MODS)[e.code.slice(-1) - 1]);
+    if (e.code === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); return leaveYard(); }
+  }
   if (mode !== 'play' || e.metaKey || e.ctrlKey || e.altKey) return; // sonst bleiben Tasten bei Kürzeln hängen
   if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
   if (!e.repeat && canSkip()) return endScene();
@@ -2093,19 +2153,19 @@ for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) addEventLi
   if (e.pointerId === stick.id) { stick.id = null; stick.dx = stick.dy = 0; }
   if (e.pointerId === fireId) { fireId = null; touchFire = false; }
 });
-document.addEventListener('touchmove', e => e.target.closest?.('#menu') || e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => e.target.closest?.('#menu,#yard') || e.preventDefault(), { passive: false });
 
 let last = 0;
+const still = () => mode === 'pause' || mode === 'yard';
 function frame(t) {
   requestAnimationFrame(frame); // zuerst planen: ein einzelner Fehler friert das Spiel nicht ein
   const dt = Math.min(.033, (t - last) / 1000 || 0); tune(t - last); last = t;
   if (mode === 'play') for (let i = 0, n = Math.max(1, Math.ceil(dt / .0175)); i < n; i++) if (mode === 'play') step(dt / n); // bei 30 Bildern je Sekunde zwei halbe Schritte, sonst überspringen Schüsse kleine Gegner
-  else if (mode !== 'pause') for (const k of rocks) { move(k, dt); k.a += k.spin * dt; }
+  else if (!still()) for (const k of rocks) { move(k, dt); k.a += k.spin * dt; }
   hum(mode === 'play' && dive?.beam && flying() ? 200 + dive.power * 30 : 0);
-  if (mode !== 'pause') effects(dt);
-  if (mode !== 'pause') stale = true;
+  if (!still()) { effects(dt); stale = true; }
   if (stale) draw();
-  if (mode === 'pause') stale = false;
+  if (still()) stale = false;
   hud();
 }
 function boot(saved) {
@@ -2126,6 +2186,6 @@ function boot(saved) {
   requestAnimationFrame(frame);
 }
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => mode === 'play' || mode === 'pause' ? { score, wave: bossOver ? wave + 1 : wave, lives: Math.max(1, lives), gems, boss: iso && !bossOver, practice } : {});
+hot?.snapshot?.(() => mode === 'play' || still() ? { score, wave: bossOver || yard?.next ? wave + 1 : wave, lives: Math.max(1, lives), gems, cores, spare, mods, boss: iso && !bossOver, practice } : {});
 if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 }

@@ -6,7 +6,8 @@
     "test": "playwright test",
     "test:darstellung": "playwright test darstellung",
     "test:kollision": "playwright test kollision",
-    "test:ton": "playwright test ton"
+    "test:ton": "playwright test ton",
+    "test:werft": "playwright test werft"
   },
   "devDependencies": { "@playwright/test": "1.63.0" }
 }

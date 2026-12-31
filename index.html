@@ -25,10 +25,17 @@
   <div id="pads" hidden><button id="guard">Schild</button><button id="pulse">Zünden</button><button id="fire">Feuer</button></div>
   <div id="menu">
     <h1 id="title">Splitterfeld</h1>
-    <p id="text">Zerlege Felsen, sammle Kristalle für die Druckwelle und versteckte Extras. Lande auf markierten Asteroiden und räume ihre Schlucht. Nach drei Runden wartet ein Endgegner.</p>
+    <p id="text">Zerlege Felsen, sammle Kristalle für die Druckwelle und versteckte Extras. Lande auf markierten Asteroiden und räume ihre Schlucht. Nach drei Runden wartet ein Endgegner, danach die Werft.</p>
     <button id="go">Starten</button>
+    <button id="damper2" class="damper" hidden></button>
     <div id="more"><button id="cont" hidden></button><span>Endgegner üben</span><div><button data-boss="1" aria-label="Gliederwurm">1</button><button data-boss="2" aria-label="Ringfestung">2</button><button data-boss="3" aria-label="Krake">3</button><button id="keeper">Wächter</button></div><span>Schlucht üben</span><div><button data-site="0" aria-label="Dornenkluft">1</button><button data-site="1" aria-label="Pilzgrotte">2</button><button data-site="2" aria-label="Frostspalte">3</button><button data-site="3" aria-label="Lianental">4</button></div></div>
     <p id="keys">Handy: links ziehen zum Steuern, rechts feuern. Zum Landen über dem Landeplatz loslassen. Schild: 7 s Schutz, 30 s Ladezeit.<br>Tastatur: Pfeile oder WASD, Leertaste feuert, X zündet die Druckwelle, C aktiviert den Schild, P pausiert.</p>
+  </div>
+  <div id="yard" role="dialog" aria-label="Werft" tabindex="-1" hidden>
+    <h1>Werft</h1>
+    <p id="cores" aria-live="polite"></p>
+    <div id="mods"><button data-mod="guard"><b></b><i class="pips"></i><span></span><em></em></button><button data-mod="drive"><b></b><i class="pips"></i><span></span><em></em></button><button data-mod="guns"><b></b><i class="pips"></i><span></span><em></em></button><button data-mod="damper"><b></b><i class="pips"></i><span></span><em></em></button></div>
+    <div id="dock"><button id="undo" hidden>Rückgängig</button><button class="damper" hidden></button><button id="launch">Weiterfliegen</button></div>
   </div>
 </div>
 <script src="game.js"></script>

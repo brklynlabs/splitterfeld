@@ -15,7 +15,7 @@ const devices = {
   'Computer': { size: [1440, 900], touch: false },
   'breiter Monitor': { size: [2560, 1080], touch: false }
 };
-const scenes = ['Menü', 'Weltraum', 'Weltraum mit allen Extras', 'Auftritt des Endgegners', 'Endgegner', 'Schlucht', 'Pilzgrotte', 'Frostspalte', 'Lianental', 'Wächter', 'Pause', 'Spielende'];
+const scenes = ['Menü', 'Weltraum', 'Weltraum mit allen Extras', 'Auftritt des Endgegners', 'Endgegner', 'Schlucht', 'Pilzgrotte', 'Frostspalte', 'Lianental', 'Wächter', 'Werft', 'Pause', 'Pause mit Ausbau', 'Spielende'];
 
 // Zeichnet ein Bild und liefert alles, was am Rand schiefgehen kann, als lesbare Liste
 async function problems(page) {
@@ -43,13 +43,13 @@ async function problems(page) {
       t.SKIES.forEach((s, i) => s.splice(0, 9, ...skies[i])); t.shake = shake; t.draw();
     }
     // 3. Alles Lesbare und Bedienbare liegt im sicheren Bereich
-    const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden', menuOpen = shown($('menu'));
+    const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden', panel = shown($('yard')) ? $('yard') : $('menu'), menuOpen = shown(panel);
     const box = (name, r) => ({ name, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
     const textBox = (name, e) => { const q = document.createRange(); q.selectNodeContents(e); return box(name, q.getBoundingClientRect()); };
     const hud = [textBox('Punkte', $('score')), ...($('info').textContent ? [textBox('Rundenanzeige', $('info'))] : []), ...['full', 'mute', 'pause'].map($).filter(shown).map(e => box(`Knopf «${e.textContent}»`, e.getBoundingClientRect()))];
     const pads = menuOpen ? [] : ['fire', 'pulse', 'guard'].map($).filter(shown).map(e => box(`Knopf «${e.id}»`, e.getBoundingClientRect()));
-    const menu = menuOpen ? [...$('menu').querySelectorAll('h1,p,span,button')].filter(shown).map(e => e.tagName === 'BUTTON' ? box(`Menü «${e.textContent}»`, e.getBoundingClientRect()) : textBox(`Menütext «${e.textContent.slice(0, 20)}»`, e)) : [];
-    const inWorld = /^«(\+|Kette|Landeplatz|Landung|Schub|Druckwelle|Waffe|Hülle rep|Serie)/, drawn = menuOpen ? [] : texts.filter(e => !inWorld.test(e.name)), tall = $('menu').scrollHeight > $('menu').clientHeight + 1;
+    const menu = menuOpen ? [...panel.querySelectorAll(panel.id === 'yard' ? 'h1,p,button' : 'h1,p,span,button')].filter(shown).map(e => e.tagName === 'BUTTON' ? box(`Menü «${e.textContent}»`, e.getBoundingClientRect()) : textBox(`Menütext «${e.textContent.slice(0, 20)}»`, e)) : [];
+    const inWorld = /^«(\+|Kette|Landeplatz|Landung|Schub|Druckwelle|Waffe|Hülle rep|Serie)/, drawn = menuOpen ? [] : texts.filter(e => !inWorld.test(e.name)), tall = panel.scrollHeight > panel.clientHeight + 1;
     for (const e of [...hud, ...pads, ...drawn, ...menu]) {
       const out = []; if (e.left < s.l - .5) out.push('links'); if (e.right > w - s.r + .5) out.push('rechts');
       const scrolls = menu.includes(e) && tall; if (e.top < s.t - .5) out.push('oben'); if (!scrolls && e.bottom > h - s.b + .5) out.push('unten'); // ein langes Menü darf unten weiterlaufen, es ist scrollbar
@@ -61,7 +61,7 @@ async function problems(page) {
     const list = [...hud, ...pads, ...drawn, ...(tall ? menu.slice(0, 1) : menu)];
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (over(list[i], list[j])) found.push(`${list[i].name} überdeckt ${list[j].name}`);
     // 5. Jeder sichtbare Knopf reagiert auf Antippen, nichts liegt unsichtbar darüber
-    for (const e of [...$('hud').querySelectorAll('button'), ...(menuOpen ? $('menu') : $('pads')).querySelectorAll('button')].filter(shown)) { const r = e.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; if (y < h && document.elementFromPoint(x, y) !== e) found.push(`Knopf «${e.textContent}» ist verdeckt und nicht antippbar`); }
+    for (const e of [...$('hud').querySelectorAll('button'), ...(menuOpen ? panel : $('pads')).querySelectorAll('button')].filter(shown)) { const r = e.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; if (y < h && document.elementFromPoint(x, y) !== e) found.push(`Knopf «${e.textContent}» ist verdeckt und nicht antippbar`); }
     // 6. Das Schiff ist zu sehen und liegt nicht unter den Knöpfen
     if (t.dive && t.flying()) { const [x, y] = t.onScreen(t.dive.u, t.dive.v), a = x * w / t.W, b = y * h / t.H; if (a < s.l || a > w - s.r || b < s.t || b > h - s.b) found.push('Schiff ausserhalb des sicheren Bereichs'); for (const p of pads) if (a > p.left && a < p.right && b > p.top && b < p.bottom) found.push(`Schiff unter ${p.name}`); }
     else if (t.mode === 'play' && !t.respawn && !t.iso && (t.ship.x < 0 || t.ship.x > t.W || t.ship.y < 0 || t.ship.y > t.H)) found.push('Schiff ausserhalb des Bildes');
